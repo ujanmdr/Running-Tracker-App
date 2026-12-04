@@ -20,6 +20,8 @@ import { FRAMES, GROUND_ROW, HIP_COL, type PoseKind } from './sprite';
 // the village strip (assets/scene/village-strip.jpg): its size, and where the stone path is
 const VILLAGE = require('../../../assets/scene/village-strip.jpg');
 const STRIP = { w: 3390, h: 720, ground: 0.875 };
+/** How fast the village slides past, as a share of the runner's own speed (1 = feet locked to the path). */
+const BG_SPEED = 0.5;
 /** Height to draw the village at: on Home it fills the scene; in the studio the path sits at 47% height. */
 const stripH = (h: number, studio: boolean) => (studio ? (0.47 * h) / STRIP.ground : h);
 
@@ -176,7 +178,7 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
           sf = sheetFrame(gait, Math.floor(sphase * 5));
           // the village slides past only while the legs are moving, at the runner's speed
           if (gait !== 'stand') {
-            bg += speed * dt * bgFit.current.k;
+            bg += speed * dt * bgFit.current.k * BG_SPEED;
             bgX.setValue(-(bg % bgFit.current.tile));
           }
         }
