@@ -1,7 +1,7 @@
 /**
  * The illustrated runner from Ujan's sprite sheet (assets/runner, 20 frames in a 5 x 4 grid).
  * Frames were cut out, the white background removed and the feet lined up on one baseline
- * (cell 158 x 238 px, anchor at x 93, soles on row 235).
+ * (cell 159 x 239 px, anchor at x 93, soles on row 236).
  *
  * The clothes (singlet, headband, wristbands, shorts stripes) are stored grey in the base image;
  * a mask of just those pixels is drawn over it in the kit colour with a multiply blend, so the
@@ -13,7 +13,7 @@ import { Image, View, type StyleProp, type ViewStyle } from 'react-native';
 const BASE = require('../../../assets/runner/runner-base.png');
 const MASK = require('../../../assets/runner/runner-kit-mask.png');
 
-export const SHEET = { cellW: 158, cellH: 238, cols: 5, rows: 4, anchorX: 93, baseline: 235 };
+export const SHEET = { cellW: 159, cellH: 239, cols: 5, rows: 4, anchorX: 93, baseline: 236 };
 
 export type SheetPose = 'stand' | 'cheer' | 'walk' | 'run' | 'sprint' | 'jump' | 'rest';
 
