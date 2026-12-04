@@ -62,7 +62,7 @@ export function HomeHero({ firstName, level, xp, chip, layers, kit, kitTrim, moo
             {style === 'pixel' ? (
               <PixelSprite input={{ layers, kit, kitTrim, fitness }} size={88} crop="portrait" />
             ) : (
-              <SheetRunner frame={16} scale={88 / 112} crop={[30, 6, 112, 112]} kit={kit ?? item(resolve(layers).kit, 'kit').value!} />
+              <SheetRunner frame={24} scale={88 / 112} crop={[37, 4, 112, 112]} kit={kit ?? item(resolve(layers).kit, 'kit').value!} />
             )}
           </View>
         </View>

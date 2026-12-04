@@ -116,7 +116,7 @@ function Layer({ tile, offset, x0, vbW }: { tile: Tile; offset: number; x0: numb
 }
 
 // ---- the scene ---------------------------------------------------------------------------------
-type Step = 'stand' | 'wave' | 'run' | 'rest';
+type Step = 'stand' | 'wave' | 'run' | 'rest' | 'turn' | 'unturn';
 
 export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 'home', character = 'sheet' }: Props) {
   const sheet = character === 'sheet';
@@ -132,9 +132,14 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
     const t0 = (t0Ref.current = last);
     let scroll = 0, phase = 0, sphase = 0, sf = 16;
     const lap = 11 + heft * 5, rest = 2.6 + heft * 2.2;
-    const plan: [Step, number][] = studio
-      ? [['stand', 5], ['wave', 2.2]]
-      : [['stand', 3], ['wave', 2.4], ['stand', 1.6], ['run', lap], ['rest', rest]];
+    // the illustrated runner turns to face you to wave, then turns back and runs
+    const plan: [Step, number][] = sheet
+      ? studio
+        ? [['stand', 2.5], ['turn', 0.5], ['wave', 2.4], ['unturn', 0.45]]
+        : [['stand', 1.4], ['turn', 0.5], ['wave', 2.6], ['unturn', 0.45], ['run', lap], ['rest', rest]]
+      : studio
+        ? [['stand', 5], ['wave', 2.2]]
+        : [['stand', 3], ['wave', 2.4], ['stand', 1.6], ['run', lap], ['rest', rest]];
     const total = plan.reduce((a, [, d]) => a + d, 0);
     // run speed, world units per second; the illustrated runner builds up walk -> run -> sprint
     const top = (sheet ? 110 : 72) * (1 - heft * 0.35);
@@ -145,7 +150,7 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
       const t = (now - t0) / 1000;
       let u = t % total, step: Step = 'stand', into = 0, dur = 1;
       for (const [s, d] of plan) { if (u < d) { step = s; into = u; dur = d; break; } u -= d; }
-      let kind: PoseKind = step, frame = 0;
+      let kind: PoseKind = step === 'turn' || step === 'unturn' ? 'stand' : step, frame = 0;
       if (step === 'run') {
         const speed = top * Math.min(1, into / ramp, (dur - into) / (sheet ? 2.8 : 1.3));
         scroll += speed * dt;
@@ -158,7 +163,9 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
           sphase += (speed * dt) / (gait === 'walk' ? 26 : gait === 'run' ? 44 : 62);
           sf = sheetFrame(gait, Math.floor(sphase * 5));
         }
-      } else if (step === 'wave') { frame = Math.floor(t * 7) % FRAMES.wave; sf = sheetFrame('cheer', Math.floor(t * 2.5)); }
+      } else if (step === 'wave') { frame = Math.floor(t * 7) % FRAMES.wave; sf = sheetFrame('wave', Math.floor(t * 3.2)); }
+      else if (step === 'turn') sf = sheetFrame('turn', Math.floor((into / dur) * 4));
+      else if (step === 'unturn') sf = sheetFrame('turn', 3 - Math.floor((into / dur) * 4));
       else if (step === 'rest') { frame = Math.floor(t * 2.4) % FRAMES.rest; sf = sheetFrame('rest', 0); }
       else { frame = t % 4 > 3.82 ? 3 : Math.floor(t / 0.9) % 2 ? 2 : 0; sf = sheetFrame('stand', 0); }
       const jt = t - jumpAt.current;

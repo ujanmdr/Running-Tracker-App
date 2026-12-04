@@ -1,7 +1,9 @@
 /**
- * The illustrated runner from Ujan's sprite sheet (assets/runner, 20 frames in a 5 x 4 grid).
+ * The illustrated runner from Ujan's sprite sheets (assets/runner, 25 frames in a 5 x 5 grid):
+ * rows 1-4 from source-sheet.png (run, walk, sprint, jump/crouch), row 5 from source-wave-sheet.png
+ * (side view turning to face you, then waving and smiling), scaled to match.
  * Frames were cut out, the white background removed and the feet lined up on one baseline
- * (cell 159 x 239 px, anchor at x 93, soles on row 236).
+ * (cell 163 x 239 px, anchor at x 93, soles on row 236).
  *
  * The clothes (singlet, headband, wristbands, shorts stripes) are stored grey in the base image;
  * a mask of just those pixels is drawn over it in the kit colour with a multiply blend, so the
@@ -13,11 +15,11 @@ import { Image, View, type StyleProp, type ViewStyle } from 'react-native';
 const BASE = require('../../../assets/runner/runner-base.png');
 const MASK = require('../../../assets/runner/runner-kit-mask.png');
 
-export const SHEET = { cellW: 159, cellH: 239, cols: 5, rows: 4, anchorX: 93, baseline: 236 };
+export const SHEET = { cellW: 163, cellH: 239, cols: 5, rows: 5, anchorX: 93, baseline: 236 };
 
-export type SheetPose = 'stand' | 'cheer' | 'walk' | 'run' | 'sprint' | 'jump' | 'rest';
+export type SheetPose = 'stand' | 'cheer' | 'walk' | 'run' | 'sprint' | 'jump' | 'rest' | 'turn' | 'wave';
 
-/** Frame index (0-19) for a pose and a running frame counter. */
+/** Frame index (0-24) for a pose and a running frame counter ('turn' counts 0-3 from side to front). */
 export function sheetFrame(pose: SheetPose, i: number): number {
   switch (pose) {
     case 'run': return i % 5; // row 1: running cycle
@@ -26,7 +28,9 @@ export function sheetFrame(pose: SheetPose, i: number): number {
     case 'cheer': return i % 2 ? 17 : 16; // arms up / ready
     case 'jump': return 17;
     case 'rest': return 19; // crouched, catching breath
-    default: return 16; // ready stance
+    case 'turn': return 20 + Math.max(0, Math.min(3, i)); // side -> three-quarter -> front with hand up
+    case 'wave': return i % 2 ? 24 : 23; // facing you, waving and smiling
+    default: return 20; // standing, side view
   }
 }
 
