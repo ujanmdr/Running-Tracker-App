@@ -11,10 +11,12 @@
  * `fitness` (-1..0, see lib/fitness.ts) reshapes the body: below 0 the torso, hips and limbs
  * round out and laps get slower with longer breathers.
  */
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { item, resolve, type Layers } from '../avatar/catalog';
 import type { Mood } from './Avatar';
 
@@ -26,7 +28,7 @@ type Props = {
   variant?: 'stadium' | 'turntable';
   style?: StyleProp<ViewStyle>;
   fitness?: number;
-  /** 'model' uses the downloaded 3D character (stadium only); default is the built runner */
+  /** 'built' uses the original primitive-built runner; default is the downloaded 3D character */
   character?: 'built' | 'model';
 };
 
@@ -109,7 +111,7 @@ function mount(el: HTMLDivElement, p: Props) {
   scene.add(world.group);
 
   const runner: { root: THREE.Object3D; triggerReact(): void; setAction: ReturnType<typeof makeDriver>['setAction']; animate(t: number): void; dispose?: () => void } =
-    p.character === 'model' && !isTurntable ? buildModelRunner(p) : buildRunner(p);
+    p.character === 'built' ? buildRunner(p) : buildModelRunner(p);
   runner.root.position.set(0, 0, centerZ);
   scene.add(runner.root);
 
@@ -1403,7 +1405,9 @@ let shotRenderer: THREE.WebGLRenderer | null = null;
 const shotCache = new Map<string, string>();
 
 export function renderHeadshot(p: Omit<Props, 'mood' | 'variant' | 'style'>, px = 192): string | null {
-  const key = JSON.stringify([p.layers, p.kit, p.kitTrim, Math.round((p.fitness ?? 0) * 20) / 20, px]);
+  const useModel = !!modelScene;
+  if (!useModel) loadModel();
+  const key = JSON.stringify([p.layers, p.kit, p.kitTrim, Math.round((p.fitness ?? 0) * 20) / 20, px, useModel]);
   const hit = shotCache.get(key);
   if (hit) return hit;
   try {
@@ -1424,11 +1428,17 @@ export function renderHeadshot(p: Omit<Props, 'mood' | 'variant' | 'style'>, px 
     const rim = new THREE.DirectionalLight(0xff9a5a, 1.4);
     rim.position.set(-4, 3, -4);
     scene.add(keyLight, fill, rim);
-    const runner = buildRunner({ ...p, mood: 'neutral' });
+    const runner = useModel ? buildModelRunner({ ...p, mood: 'neutral' }) : buildRunner({ ...p, mood: 'neutral' });
+    runner.animate(0); // pose the model (arms down) before the shot
     scene.add(runner.root);
     const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
-    camera.position.set(0.55, 2.12, 3.15);
-    camera.lookAt(0, 2.02, 0);
+    if (useModel) {
+      camera.position.set(0.32, 2.4, 1.55);
+      camera.lookAt(0, 2.25, 0);
+    } else {
+      camera.position.set(0.55, 2.12, 3.15);
+      camera.lookAt(0, 2.02, 0);
+    }
     shotRenderer.render(scene, camera);
     const url = shotRenderer.domElement.toDataURL('image/png');
     scene.traverse((o) => {
@@ -1449,27 +1459,160 @@ export function renderHeadshot(p: Omit<Props, 'mood' | 'variant' | 'style'>, px 
 // humanoid skeleton and a set of swappable outfit pieces. It has no animation clips, so the same
 // motion driver as the built runner poses an invisible joint rig, and every frame that pose is
 // copied onto the model's bones as rotations about the character's own axes.
+//
+// Customisation: kit / trim / skin / shoes / hair colours recolour the model's pieces; the pack's
+// two hair pieces, faces and glasses are picked from the layers; hairstyles and headwear the pack
+// doesn't have are modelled here and pinned to the head bone. Fitness rounds the belly (vertices)
+// and thickens hips, thighs and arms (bone scale).
 
 const MODEL_URL = '/models/runner.glb';
+let modelScene: THREE.Group | null = null;
 let modelPromise: Promise<THREE.Group> | null = null;
-const loadModel = () => {
+const modelListeners = new Set<() => void>();
+function loadModel() {
   if (!modelPromise) {
-    modelPromise = import('three/examples/jsm/loaders/GLTFLoader.js')
-      .then(({ GLTFLoader }) => new GLTFLoader().loadAsync(MODEL_URL))
-      .then((g) => g.scene);
-    modelPromise.catch(() => { modelPromise = null; });
+    modelPromise = new GLTFLoader().loadAsync(MODEL_URL).then((g) => {
+      modelScene = g.scene;
+      modelListeners.forEach((f) => f());
+      return g.scene;
+    });
+    modelPromise.catch((e) => { modelPromise = null; console.warn('runner model failed to load', e); });
   }
   return modelPromise;
-};
+}
+if (typeof window !== 'undefined') loadModel();
+
+/** true once the downloaded runner has loaded (re-renders the caller when it arrives) */
+export function useModelReady() {
+  const [ready, setReady] = useState(!!modelScene);
+  useEffect(() => {
+    if (modelScene) return;
+    const f = () => setReady(true);
+    modelListeners.add(f);
+    loadModel();
+    return () => { modelListeners.delete(f); };
+  }, []);
+  return ready;
+}
 
 const MODEL_SCALE = 1.36; // the model is 1.83 m tall; this matches the built runner's height on screen
+// the head, in the model's own units (bind pose): centre and radii of the skull
+const HC = new THREE.Vector3(0, 1.712, -0.008);
+const HR = new THREE.Vector3(0.132, 0.15, 0.148);
+
+const smoothstep = (e0: number, e1: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+};
+
+/** Push the trunk out into a belly and love handles (bind-pose vertices, model units). */
+function roundTrunk(geo: THREE.BufferGeometry, heft: number) {
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (Math.abs(x) > 0.32 || y < 0.6 || y > 1.5) continue;
+    const w = Math.exp(-Math.pow((y - 1.0) / 0.27, 2));
+    const dz = z + 0.02, len = Math.hypot(x, dz) || 1;
+    const front = smoothstep(-0.04, 0.13, z);
+    const out = heft * w * (0.05 + 0.1 * Math.pow(front, 1.5));
+    pos.setXYZ(i, x + (x / len) * out, y - heft * 0.015 * w * front, z + (dz / len) * out);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+}
+
+/** Hairstyles and headwear the pack doesn't include, built in model space around the head. */
+function headExtras(L: Required<Layers>, hairHex: string, kitHex: string, trimHex: string) {
+  const hairMat = mat(hairHex, { roughness: 0.75 });
+  const kitMat = mat(kitHex, { roughness: 0.6 });
+  const trimMat = mat(trimHex, { roughness: 0.55 });
+  const out: THREE.Object3D[] = [];
+  const at = (m: THREE.Mesh, x: number, y: number, z: number) => { m.position.set(x, y, z); m.castShadow = true; out.push(m); return m; };
+  // a point on the skull at angle a over the top (0 = crown, + = towards the back) and side angle b
+  const onSkull = (a: number, b = 0, pad = 0) => new THREE.Vector3(
+    Math.sin(b) * (HR.x + pad), HC.y + Math.cos(a) * Math.cos(b) * (HR.y + pad), HC.z - Math.sin(a) * Math.cos(b) * (HR.z + pad));
+  const dome = (sx: number, sy: number, sz: number, m: THREE.Material, open = 0.5) => {
+    const d = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI * open), m);
+    d.scale.set(sx, sy, sz);
+    return d;
+  };
+  const covered = L.headwear === 'hw_cap' || L.headwear === 'hw_beanie';
+
+  // hair
+  if (L.hair === 'buzz' || L.hair === 'mohawk') {
+    if (!covered) {
+      const cap = at(dome(HR.x + 0.006, HR.y + 0.004, HR.z + 0.006, hairMat, 0.42), HC.x, HC.y, HC.z);
+      cap.rotation.x = -0.28; // hairline sits back from the forehead
+    }
+  }
+  if (L.hair === 'mohawk' && !covered) {
+    for (let k = 0; k < 9; k++) {
+      const a = -0.55 + k * 0.33;
+      const p = onSkull(a, 0, 0.02);
+      const blade = at(new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.11 - k * 0.006, 0.07), hairMat), p.x, p.y, p.z);
+      blade.rotation.x = -a;
+    }
+  }
+  if (L.hair === 'spiky' && !covered) {
+    for (let k = 0; k < 11; k++) {
+      const a = -0.5 + (k % 4) * 0.45, b = (Math.floor(k / 4) - 1) * 0.45;
+      const p = onSkull(a, b, 0.0);
+      const n = p.clone().sub(HC).normalize();
+      const spike = at(new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.11, 6), hairMat), p.x, p.y, p.z);
+      spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
+    }
+  }
+  if (L.hair === 'ponytail') {
+    const tail = at(new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.2, 6, 12), hairMat), 0, 1.66, -0.19);
+    tail.rotation.x = 0.45;
+    const tie = at(new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.012, 8, 16), trimMat), 0, 1.75, -0.16);
+    tie.rotation.x = Math.PI / 2 + 0.45;
+  }
+  if (L.hair === 'bun' && L.headwear !== 'hw_beanie') {
+    at(new THREE.Mesh(new THREE.SphereGeometry(0.068, 18, 14), hairMat), 0, covered ? 1.79 : 1.83, -0.13);
+  }
+  if (L.hair === 'long') {
+    const curtain = at(new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.16, 0.34, 24, 1, true, Math.PI * 0.5, Math.PI), hairMat), 0, 1.6, -0.025);
+    (curtain.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
+    curtain.scale.z = 1.05;
+  }
+
+  // headwear
+  if (L.headwear === 'hw_headband' || L.headwear === 'hw_visor') {
+    const band = at(new THREE.Mesh(new THREE.TorusGeometry(1, 0.13, 8, 40), L.headwear === 'hw_visor' ? kitMat : trimMat), HC.x, 1.765, HC.z);
+    band.rotation.x = Math.PI / 2 - 0.12;
+    band.scale.set(HR.x + 0.012, HR.z + 0.016, 0.16);
+  }
+  if (L.headwear === 'hw_cap' || L.headwear === 'hw_visor') {
+    const brim = at(new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.014, 24, 1, false, -Math.PI / 2, Math.PI), L.headwear === 'hw_cap' ? trimMat : kitMat), 0, 1.77, HC.z + HR.z - 0.03);
+    brim.rotation.x = 0.28; // peak dips down over the eyes
+    brim.scale.z = 0.95;
+  }
+  if (L.headwear === 'hw_cap') {
+    const crown = at(dome(HR.x + 0.02, HR.y - 0.01, HR.z + 0.02, kitMat, 0.55), HC.x, HC.y + 0.03, HC.z);
+    crown.rotation.x = -0.12;
+    at(new THREE.Mesh(new THREE.SphereGeometry(0.014, 10, 8), trimMat), 0, HC.y + 0.03 + HR.y - 0.012, HC.z + 0.015);
+  }
+  if (L.headwear === 'hw_beanie') {
+    at(dome(HR.x + 0.02, HR.y + 0.012, HR.z + 0.02, kitMat), HC.x, HC.y + 0.01, HC.z);
+    const cuff = at(new THREE.Mesh(new THREE.TorusGeometry(1, 0.15, 10, 40), trimMat), HC.x, HC.y + 0.02, HC.z);
+    cuff.rotation.x = Math.PI / 2;
+    cuff.scale.set(HR.x + 0.022, HR.z + 0.024, 0.15);
+    at(new THREE.Mesh(new THREE.SphereGeometry(0.032, 14, 10), trimMat), 0, HC.y + HR.y + 0.035, HC.z);
+  }
+  return out;
+}
 
 function buildModelRunner(p: Props) {
   const L = resolve(p.layers);
   const heft = heftOf(p);
+  const kitC = p.kit ?? item(L.kit, 'kit').value!;
+  const trimC = p.kitTrim ?? '#F4EFE6';
+  const hairC = item(L.hairColor, 'hairColor').value!;
   const root = new THREE.Group();
 
-  const blob = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.1), new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false }));
+  const blob = new THREE.Mesh(new THREE.PlaneGeometry(1.5 * (1 + 0.2 * heft), 1.1), new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false }));
   blob.rotation.x = -Math.PI / 2;
   blob.position.y = 0.03;
   root.add(blob);
@@ -1480,23 +1623,22 @@ function buildModelRunner(p: Props) {
   body.position.y = 0.7;
   const legs = [g(), g()], knees = [g(), g()], arms = [g(), g()], elbows = [g(), g()];
   legs.forEach((l) => { l.position.y = 0.7; });
-  arms.forEach((a, i) => { a.rotation.z = (i ? 1 : -1) * 0.12; });
+  arms.forEach((a, i) => { a.rotation.z = (i ? 1 : -1) * (0.12 + 0.3 * heft); }); // rounder bodies hold their arms out a bit
   const drv = makeDriver({ root, body, head, legs, knees, arms, elbows, blob, eyes: [], swing: [] }, p, heft);
 
-  // which outfit pieces to show, from the avatar layers
+  // which of the pack's pieces to show
   const face = p.mood === 'happy' || L.eyes === 'eyes_happy' ? 'Male_emotion_happy_002'
     : p.mood === 'determined' || L.eyes === 'eyes_focus' ? 'Male_emotion_angry_003' : 'Male_emotion_usual_001';
-  const hairPiece = L.hair === 'buzz' ? null : L.hair === 'curly' || L.hair === 'long' ? 'Hairstyle_male_010' : 'Hairstyle_male_012';
+  const coveredTop = L.headwear === 'hw_cap' || L.headwear === 'hw_beanie';
+  const hairPiece = L.hair === 'buzz' || L.hair === 'mohawk' || L.headwear === 'hw_beanie' ? null
+    : L.hair === 'curly' ? 'Hairstyle_male_010' : 'Hairstyle_male_012';
   const glasses = L.eyewear === 'ew_glasses' ? 'Glasses_004' : L.eyewear === 'ew_shades' ? 'Glasses_006' : null;
   const show = new Set(['Body_010', 'T_Shirt_009', 'Shorts_003', 'Socks_008', 'Shoe_Sneakers_009', face, hairPiece, glasses].filter(Boolean) as string[]);
   // flat recolours (the model uses one colour-palette texture for everything)
-  const flat: Record<string, string> = {
-    Body_010: item(L.skin, 'skin').value!,
-    T_Shirt_009: p.kit ?? item(L.kit, 'kit').value!,
-    Socks_008: p.kitTrim ?? '#F4EFE6',
-  };
-  if (hairPiece) flat[hairPiece] = item(L.hairColor, 'hairColor').value!;
+  const flat: Record<string, string> = { Body_010: item(L.skin, 'skin').value!, T_Shirt_009: kitC, Socks_008: trimC };
+  if (hairPiece) flat[hairPiece] = hairC;
   const tint: Record<string, string> = { Shoe_Sneakers_009: item(L.shoes, 'shoes').value! };
+  const ROUNDED = new Set(['Body_010', 'T_Shirt_009', 'Shorts_003']);
 
   type Bone = THREE.Object3D;
   let bones: Record<string, Bone> | null = null;
@@ -1504,50 +1646,60 @@ function buildModelRunner(p: Props) {
   const armDown = new Map<Bone, THREE.Quaternion>(); // model-space turn from the T-pose to arms hanging down
   const model = new THREE.Group();
   model.scale.setScalar(MODEL_SCALE);
+  root.add(model);
   let disposed = false;
 
-  loadModel().then((src) => {
-    if (disposed) return;
-    // each stage gets its own copy (skinned meshes need their own skeleton)
-    return import('three/examples/jsm/utils/SkeletonUtils.js').then(({ clone }) => {
-      if (disposed) return;
-      const scene = clone(src) as THREE.Group;
-      const skel = scene.getObjectByName('Skeleton') ?? scene;
-      for (const piece of [...skel.children]) {
-        if (piece.name === 'Root') continue;
-        if (!show.has(piece.name)) { piece.removeFromParent(); continue; }
-        piece.traverse((o) => {
-          const m = o as THREE.SkinnedMesh;
-          if (!m.isMesh) return;
-          m.castShadow = true;
-          m.receiveShadow = true;
-          m.frustumCulled = false; // bones move it outside its bind-pose bounds
-          const mats = (Array.isArray(m.material) ? m.material : [m.material]).map((mt) => {
-            const c = (mt as THREE.MeshStandardMaterial).clone();
-            if (flat[piece.name] && c.name !== 'Glass') { c.map = null; c.color.set(flat[piece.name]); c.roughness = piece.name === 'Body_010' ? 0.5 : 0.75; }
-            if (tint[piece.name]) c.color.set(tint[piece.name]);
-            return c;
-          });
-          m.material = Array.isArray(m.material) ? mats : mats[0];
+  const setup = (src: THREE.Group) => {
+    if (disposed || bones) return;
+    const scene = cloneSkinned(src) as THREE.Group; // each stage needs its own skeleton
+    const skel = scene.getObjectByName('Skeleton') ?? scene;
+    for (const piece of [...skel.children]) {
+      if (piece.name === 'Root') continue;
+      if (!show.has(piece.name)) { piece.removeFromParent(); continue; }
+      piece.traverse((o) => {
+        const m = o as THREE.SkinnedMesh;
+        if (!m.isMesh) return;
+        m.castShadow = true;
+        m.receiveShadow = true;
+        m.frustumCulled = false; // bones move it outside its bind-pose bounds
+        if (heft > 0 && ROUNDED.has(piece.name)) { m.geometry = m.geometry.clone(); roundTrunk(m.geometry, heft); }
+        const mats = (Array.isArray(m.material) ? m.material : [m.material]).map((mt) => {
+          const c = (mt as THREE.MeshStandardMaterial).clone();
+          if (flat[piece.name] && c.name !== 'Glass') { c.map = null; c.color.set(flat[piece.name]); c.roughness = piece.name === 'Body_010' ? 0.5 : 0.75; }
+          if (tint[piece.name]) c.color.set(tint[piece.name]);
+          return c;
         });
-      }
-      const b: Record<string, Bone> = {};
-      scene.traverse((o) => { if ((o as THREE.Bone).isBone) b[o.name] = o; });
-      for (const o of Object.values(b)) rest.set(o, { q: o.quaternion.clone(), p: o.position.clone(), s: o.scale.clone() });
-      model.add(scene);
-      model.updateMatrixWorld(true);
-      // arms: shortest turn from where each upper arm points in the T-pose to straight down
-      const inv = model.getWorldQuaternion(new THREE.Quaternion()).invert();
-      for (const side of ['Left', 'Right']) {
-        const a = b[`${side}Arm`].getWorldPosition(new THREE.Vector3());
-        const f = b[`${side}ForeArm`].getWorldPosition(new THREE.Vector3());
-        const dir = f.sub(a).applyQuaternion(inv).normalize();
-        armDown.set(b[`${side}Arm`], new THREE.Quaternion().setFromUnitVectors(dir, new THREE.Vector3(0, -1, 0)));
-      }
-      bones = b;
-    });
-  }).catch((e) => console.warn('runner model failed to load', e)); // only the contact shadow shows
-  root.add(model);
+        m.material = Array.isArray(m.material) ? mats : mats[0];
+      });
+    }
+    // a cap squashes the hair: hide the top of the hair piece under the crown
+    if (coveredTop && hairPiece) {
+      skel.getObjectByName(hairPiece)?.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        m.geometry = m.geometry.clone().translate(-HC.x, -HC.y, -HC.z).scale(0.97, 0.86, 0.97).translate(HC.x, HC.y, HC.z);
+      });
+    }
+    const b: Record<string, Bone> = {};
+    scene.traverse((o) => { if ((o as THREE.Bone).isBone) b[o.name] = o; });
+    model.add(scene);
+    // hairstyles / headwear the pack lacks ride on the head bone
+    for (const e of headExtras(L, hairC, kitC, trimC)) { model.add(e); }
+    model.updateMatrixWorld(true);
+    for (const e of [...model.children]) if (e !== scene) b.Head.attach(e);
+    for (const o of Object.values(b)) rest.set(o, { q: o.quaternion.clone(), p: o.position.clone(), s: o.scale.clone() });
+    // arms: shortest turn from where each upper arm points in the T-pose to straight down
+    const inv = model.getWorldQuaternion(new THREE.Quaternion()).invert();
+    for (const side of ['Left', 'Right']) {
+      const a = b[`${side}Arm`].getWorldPosition(new THREE.Vector3());
+      const f = b[`${side}ForeArm`].getWorldPosition(new THREE.Vector3());
+      const dir = f.sub(a).applyQuaternion(inv).normalize();
+      armDown.set(b[`${side}Arm`], new THREE.Quaternion().setFromUnitVectors(dir, new THREE.Vector3(0, -1, 0)));
+    }
+    bones = b;
+  };
+  if (modelScene) setup(modelScene);
+  else loadModel().then(setup).catch(() => { /* only the contact shadow shows */ });
 
   // rotate a bone by a model-space rotation (applied on top of what its parents already did)
   const tmpQ = new THREE.Quaternion(), parentQ = new THREE.Quaternion(), modelInv = new THREE.Quaternion();
@@ -1562,8 +1714,9 @@ function buildModelRunner(p: Props) {
   const eul = new THREE.Euler(), eul2 = new THREE.Euler();
   const turnE = (bone: Bone, r: THREE.Euler, k = 1) => turn(bone, eq.setFromEuler(eul.set(r.x * k, r.y * k, r.z * k)));
 
-  // out of shape: a rounder trunk (the spine bones widen; the neck undoes it so the head keeps its size)
-  const girth = 1 + 0.28 * heft;
+  // out of shape: wider hips, thicker thighs and upper arms (bones scale across, never along, their length)
+  const across = (bone: Bone, k: number) => { bone.scale.x *= k; bone.scale.z *= k; };
+  const hipW = 1 + 0.12 * heft, thigh = 1 + 0.3 * heft, calf = 1 + 0.12 * heft, upper = 1 + 0.28 * heft, fore = 1 + 0.12 * heft;
 
   return {
     root,
@@ -1574,20 +1727,24 @@ function buildModelRunner(p: Props) {
       if (!bones) return;
       const b = bones;
       for (const [o, r] of rest) { o.quaternion.copy(r.q); o.position.copy(r.p); o.scale.copy(r.s); }
-      model.updateMatrixWorld(true);
-      model.getWorldQuaternion(modelInv).invert();
-      // hips carry the body's bob and crouch (rig units -> model units)
-      b.Hips.position.y += ((body.position.y - 0.7) * 0.79) / 0.7; // the Root bone above the hips has no transform
-      b.Hips.updateMatrixWorld(true);
       if (heft > 0) {
-        b.Spine.scale.set(girth, 1, girth);
-        b.Spine1.scale.set(1 + 0.12 * heft, 1, 1 + 0.12 * heft);
-        b.Neck.scale.setScalar(1 / (girth * (1 + 0.12 * heft)));
-        b.Neck.scale.y = 1;
+        across(b.Hips, hipW);
+        across(b.Spine, 1 / hipW);
+        for (const side of ['Left', 'Right']) {
+          across(b[`${side}UpLeg`], thigh / hipW);
+          across(b[`${side}Leg`], calf / thigh);
+          across(b[`${side}Arm`], upper);
+          across(b[`${side}ForeArm`], fore / upper);
+        }
       }
       // breathing chest
       const br = body.scale.x - 1;
-      b.Spine1.scale.x *= 1 + br; b.Spine1.scale.z *= 1 + br;
+      across(b.Spine1, 1 + br);
+      model.updateMatrixWorld(true);
+      model.getWorldQuaternion(modelInv).invert();
+      // hips carry the body's bob and crouch (rig units -> model units; the Root bone has no transform)
+      b.Hips.position.y += ((body.position.y - 0.7) * 0.79) / 0.7;
+      b.Hips.updateMatrixWorld(true);
       turnE(b.Spine, body.rotation);
       turnE(b.Neck, head.rotation, 0.5);
       turnE(b.Head, head.rotation, 0.5);
@@ -1602,6 +1759,7 @@ function buildModelRunner(p: Props) {
         turnE(b[`${side}Leg`], knees[i].rotation);
       });
     },
+    get ready() { return !!bones; },
     dispose() { disposed = true; },
   };
 }

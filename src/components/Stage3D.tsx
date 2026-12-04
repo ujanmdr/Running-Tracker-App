@@ -20,3 +20,8 @@ export function Stage3D(_props: {
 export function renderHeadshot(_p: { layers?: Layers | null; kit?: string; kitTrim?: string; fitness?: number }, _px?: number): string | null {
   return null;
 }
+
+/** Web only: whether the downloaded 3D runner has loaded. Phones never load it. */
+export function useModelReady() {
+  return false;
+}

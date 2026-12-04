@@ -22,7 +22,7 @@ export function HomeHero({ firstName, level, xp, chip, layers, kit, kitTrim, moo
 }) {
   return (
     <View style={s.wrap}>
-      {web ? <Stage3D layers={layers} kit={kit} kitTrim={kitTrim} mood={mood} fitness={fitness} character="model" /> : <Scene />}
+      {web ? <Stage3D layers={layers} kit={kit} kitTrim={kitTrim} mood={mood} fitness={fitness} /> : <Scene />}
       <LinearGradient colors={[`${colors.bg}00`, colors.bg]} style={s.fade} pointerEvents="none" />
       <LinearGradient colors={[`${colors.bg}B3`, `${colors.bg}00`]} style={s.topFade} pointerEvents="none" />
 
