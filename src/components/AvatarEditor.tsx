@@ -39,13 +39,14 @@ export function AvatarEditor({ layers, onChange, level = 1, kit, kitTrim, studio
   const focus = focusFor(slot);
   const web = Platform.OS === 'web';
   const runnerStyle = useRunnerStyle();
-  const px = runnerStyle === '2d'; // pixel-art runner (always on phones)
+  const px = runnerStyle !== '3d'; // a 2D runner (always on phones)
+  const sheetChar = runnerStyle === '2d'; // the illustrated sprite-sheet runner: only the kit colour applies
   const HINT = px ? HINT_2D : HINT_3D;
 
   const stage = (
     <View style={studio ? StyleSheet.absoluteFill : s.inlineStage}>
       {px ? (
-        <PixelScene variant="studio" layers={L} kit={kit} kitTrim={kitTrim} />
+        <PixelScene variant="studio" layers={L} kit={kit} kitTrim={kitTrim} character={sheetChar ? 'sheet' : 'pixel'} />
       ) : web ? (
         <Stage3D variant="studio" layers={L} kit={kit} kitTrim={kitTrim} mood="neutral" style={StyleSheet.absoluteFill} />
       ) : (
@@ -62,11 +63,11 @@ export function AvatarEditor({ layers, onChange, level = 1, kit, kitTrim, studio
           {web ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={px ? 'Show the 3D runner' : 'Show the 2D runner'}
-              onPress={() => setRunnerStyle(px ? '3d' : '2d')}
+              accessibilityLabel="Switch runner style"
+              onPress={() => setRunnerStyle(runnerStyle === '2d' ? 'pixel' : runnerStyle === 'pixel' ? '3d' : '2d')}
               style={({ pressed }) => [s.hudBtn, pressed && { opacity: 0.75 }]}
             >
-              <Text style={s.hudBtnText}>{px ? '2D · switch to 3D' : '3D · switch to 2D'}</Text>
+              <Text style={s.hudBtnText}>{runnerStyle === '2d' ? '2D' : runnerStyle === 'pixel' ? 'Pixel' : '3D'} · switch</Text>
             </Pressable>
           ) : null}
         </View>
@@ -111,6 +112,9 @@ export function AvatarEditor({ layers, onChange, level = 1, kit, kitTrim, studio
           <Text style={s.trayTitle}>{SLOT_LABELS[slot]}</Text>
           <Text style={s.trayCount}>{unlocked} / {options.length} unlocked</Text>
         </View>
+        {sheetChar && slot !== 'kit' ? (
+          <Label style={{ marginTop: -4 }}>The drawn 2D runner only changes with your kit colour. Other picks show on the Pixel and 3D runners.</Label>
+        ) : null}
         {slot === 'kit' && kit ? (
           <Label style={{ marginTop: -4 }}>You wear your squad&apos;s colours. This kit shows when you&apos;re not in a squad.</Label>
         ) : null}

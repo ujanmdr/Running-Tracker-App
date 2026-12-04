@@ -12,11 +12,15 @@ import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-nativ
 import Svg, { G, Path, Rect } from 'react-native-svg';
 import type { Layers } from '../../avatar/catalog';
 import { CRISP, SpriteG } from './PixelSprite';
+import { SHEET, SheetRunner, sheetFrame, type SheetPose } from './SheetRunner';
 import { FRAMES, GROUND_ROW, HIP_COL, type PoseKind } from './sprite';
+import { item, resolve } from '../../avatar/catalog';
 
 type Props = {
   layers?: Layers | null; kit?: string; kitTrim?: string; fitness?: number; mood?: string;
   variant?: 'home' | 'studio';
+  /** 'sheet' = the illustrated sprite-sheet runner, 'pixel' = the code-drawn pixel runner */
+  character?: 'sheet' | 'pixel';
 };
 
 // ---- static scenery, built once as merged pixel paths per colour -------------------------------
@@ -114,10 +118,11 @@ function Layer({ tile, offset, x0, vbW }: { tile: Tile; offset: number; x0: numb
 // ---- the scene ---------------------------------------------------------------------------------
 type Step = 'stand' | 'wave' | 'run' | 'rest';
 
-export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 'home' }: Props) {
+export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 'home', character = 'sheet' }: Props) {
+  const sheet = character === 'sheet';
   const studio = variant === 'studio';
   const [size, setSize] = React.useState<{ w: number; h: number } | null>(null);
-  const [view, setView] = React.useState<{ kind: PoseKind; frame: number; scroll: number; t: number }>({ kind: 'stand', frame: 0, scroll: 0, t: 0 });
+  const [view, setView] = React.useState<{ kind: PoseKind; frame: number; scroll: number; t: number; sf: number; lift: number }>({ kind: 'stand', frame: 0, scroll: 0, t: 0, sf: 16, lift: 0 });
   const jumpAt = React.useRef(-10);
   const t0Ref = React.useRef(0);
   const heft = Math.min(1, Math.max(0, -fitness));
@@ -125,13 +130,15 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
   React.useEffect(() => {
     let raf = 0, last = performance.now(), lastPaint = 0;
     const t0 = (t0Ref.current = last);
-    let scroll = 0, phase = 0;
+    let scroll = 0, phase = 0, sphase = 0, sf = 16;
     const lap = 11 + heft * 5, rest = 2.6 + heft * 2.2;
     const plan: [Step, number][] = studio
       ? [['stand', 5], ['wave', 2.2]]
       : [['stand', 3], ['wave', 2.4], ['stand', 1.6], ['run', lap], ['rest', rest]];
     const total = plan.reduce((a, [, d]) => a + d, 0);
-    const top = 72 * (1 - heft * 0.35); // run speed, world units per second
+    // run speed, world units per second; the illustrated runner builds up walk -> run -> sprint
+    const top = (sheet ? 110 : 72) * (1 - heft * 0.35);
+    const ramp = sheet ? 2.6 : 0.9;
     const tick = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
@@ -140,25 +147,34 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
       for (const [s, d] of plan) { if (u < d) { step = s; into = u; dur = d; break; } u -= d; }
       let kind: PoseKind = step, frame = 0;
       if (step === 'run') {
-        const speed = top * Math.min(1, into / 0.9, (dur - into) / 1.3);
+        const speed = top * Math.min(1, into / ramp, (dur - into) / (sheet ? 2.8 : 1.3));
         scroll += speed * dt;
         phase += (speed * dt) / 30; // one stride cycle per 30 units
         frame = Math.floor(((phase % 1) + 1) * FRAMES.run) % FRAMES.run;
         if (speed < 8) { kind = 'stand'; frame = 0; }
-      } else if (step === 'wave') frame = Math.floor(t * 7) % FRAMES.wave;
-      else if (step === 'rest') frame = Math.floor(t * 2.4) % FRAMES.rest;
-      else frame = t % 4 > 3.82 ? 3 : Math.floor(t / 0.9) % 2 ? 2 : 0;
+        if (sheet) {
+          // gait by speed; each 5-frame cycle covers a stride that grows with the gait
+          const gait: SheetPose = speed < 6 ? 'stand' : speed < 38 ? 'walk' : speed < 85 ? 'run' : 'sprint';
+          sphase += (speed * dt) / (gait === 'walk' ? 26 : gait === 'run' ? 44 : 62);
+          sf = sheetFrame(gait, Math.floor(sphase * 5));
+        }
+      } else if (step === 'wave') { frame = Math.floor(t * 7) % FRAMES.wave; sf = sheetFrame('cheer', Math.floor(t * 2.5)); }
+      else if (step === 'rest') { frame = Math.floor(t * 2.4) % FRAMES.rest; sf = sheetFrame('rest', 0); }
+      else { frame = t % 4 > 3.82 ? 3 : Math.floor(t / 0.9) % 2 ? 2 : 0; sf = sheetFrame('stand', 0); }
       const jt = t - jumpAt.current;
-      if (jt >= 0 && jt < 0.55 && step !== 'run') { kind = 'jump'; frame = 0; }
+      let lift = 0;
+      if (jt >= 0 && jt < 0.55 && step !== 'run') { kind = 'jump'; frame = 0; sf = sheetFrame('jump', 0); lift = Math.sin((jt / 0.55) * Math.PI) * 12; }
+
       if (now - lastPaint > 55) {
         lastPaint = now;
-        setView((v) => (v.kind === kind && v.frame === frame && v.scroll === Math.round(scroll) && step !== 'run' && Math.abs(v.t - t) < 0.5 ? v : { kind, frame, scroll: Math.round(scroll), t }));
+        const l = Math.round(lift);
+        setView((v) => (v.kind === kind && v.frame === frame && v.sf === sf && v.lift === l && v.scroll === Math.round(scroll) && step !== 'run' && Math.abs(v.t - t) < 0.5 ? v : { kind, frame, scroll: Math.round(scroll), t, sf, lift: l }));
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [studio, heft]);
+  }, [studio, heft, sheet]);
 
   const onLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
@@ -167,14 +183,26 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
 
   const input = { layers, kit, kitTrim, fitness, mood };
   let content = null;
+  let overlay = null;
   if (size && size.w > 0 && size.h > 0) {
     // fit: runner height (~40 units) as a share of the screen, feet and centre placed per variant
     const runnerPx = Math.max(90, size.h * (studio ? 0.3 : 0.25));
     const k = runnerPx / 40;
     const vbW = size.w / k, vbH = size.h / k;
     const x0 = -(studio ? 0.5 : size.w < 520 ? 0.68 : 0.62) * vbW;
-    const y0 = -(studio ? 0.47 : 0.72) * vbH;
+    const y0 = -(studio ? 0.47 : size.w < 520 ? 0.76 : 0.72) * vbH;
     const sc = view.scroll;
+    if (sheet) {
+      // the illustrated runner sits on the deck as a positioned image over the SVG world
+      const s = (runnerPx * (studio ? 1.1 : size.w < 520 ? 1.2 : 1.5)) / SHEET.cellH; // screen px per sheet px
+      const footX = -x0 * k, footY = -y0 * k - view.lift * k;
+      const L = resolve(layers);
+      overlay = (
+        <View pointerEvents="none" style={{ position: 'absolute', left: footX - SHEET.anchorX * s, top: footY - SHEET.baseline * s }}>
+          <SheetRunner frame={view.sf} scale={s} kit={kit ?? item(L.kit, 'kit').value!} widen={1 + heft * 0.22} />
+        </View>
+      );
+    }
     const drift = view.t * 2;
     content = (
       <Svg width={size.w} height={size.h} viewBox={`${x0} ${y0} ${vbW} ${vbH}`} {...CRISP}>
@@ -195,7 +223,7 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
         <Layer tile={DECK} offset={-sc} x0={x0} vbW={vbW} />
         {/* runner, with a small contact shadow on the deck */}
         <Rect x={-6} y={-1} width={12 - (view.kind === 'jump' ? 4 : 0)} height={1} fill="#2B3A38" opacity={0.45} />
-        <SpriteG input={input} kind={view.kind} frame={view.frame} transform={`translate(${-HIP_COL - 0.5} ${-GROUND_ROW - 1})`} />
+        {sheet ? null : <SpriteG input={input} kind={view.kind} frame={view.frame} transform={`translate(${-HIP_COL - 0.5} ${-GROUND_ROW - 1})`} />}
       </Svg>
     );
   }
@@ -209,6 +237,7 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
         onPress={() => { jumpAt.current = (performance.now() - t0Ref.current) / 1000; }}
       >
         {content}
+        {overlay}
       </Pressable>
     </View>
   );

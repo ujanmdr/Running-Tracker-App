@@ -6,7 +6,7 @@
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { Layers } from '../avatar/catalog';
 import { colors, font } from '../lib/theme';
 import type { Mood } from './Avatar';
@@ -14,6 +14,8 @@ import { Glyph } from './glyphs';
 import { ProfileAvatar } from './ProfileAvatar';
 import { PixelSprite } from './pixel/PixelSprite';
 import { PixelScene } from './pixel/PixelScene';
+import { SheetRunner } from './pixel/SheetRunner';
+import { item, resolve } from '../avatar/catalog';
 import { Stage3D } from './Stage3D';
 import { setRunnerStyle, useRunnerStyle } from '../lib/runnerStyle';
 
@@ -24,12 +26,13 @@ export function HomeHero({ firstName, level, xp, chip, layers, kit, kitTrim, moo
   fitness?: number; photoUrl?: string | null;
 }) {
   const style = useRunnerStyle();
+  const { width } = useWindowDimensions();
   const use3d = web && style === '3d';
   const px = !use3d; // pixel-art 2D runner and world
   return (
     <View style={s.wrap}>
       {use3d ? <Stage3D layers={layers} kit={kit} kitTrim={kitTrim} mood={mood} fitness={fitness} /> : (
-        <PixelScene layers={layers} kit={kit} kitTrim={kitTrim} mood={mood} fitness={fitness} />
+        <PixelScene layers={layers} kit={kit} kitTrim={kitTrim} mood={mood} fitness={fitness} character={style === 'pixel' ? 'pixel' : 'sheet'} />
       )}
       <LinearGradient colors={[`${colors.bg}00`, colors.bg]} style={s.fade} pointerEvents="none" />
       {use3d ? <LinearGradient colors={[`${colors.bg}B3`, `${colors.bg}00`]} style={s.topFade} pointerEvents="none" /> : null}
@@ -56,7 +59,11 @@ export function HomeHero({ firstName, level, xp, chip, layers, kit, kitTrim, moo
         <View style={s.banner} pointerEvents="none">
           <View style={s.bannerSlab} />
           <View style={s.portrait}>
-            <PixelSprite input={{ layers, kit, kitTrim, fitness }} size={88} crop="portrait" />
+            {style === 'pixel' ? (
+              <PixelSprite input={{ layers, kit, kitTrim, fitness }} size={88} crop="portrait" />
+            ) : (
+              <SheetRunner frame={16} scale={88 / 112} crop={[30, 6, 112, 112]} kit={kit ?? item(resolve(layers).kit, 'kit').value!} />
+            )}
           </View>
         </View>
       ) : null}
@@ -76,10 +83,10 @@ export function HomeHero({ firstName, level, xp, chip, layers, kit, kitTrim, moo
         )}
       </Text>
 
-      {/* compare the two runners (web only: phones have no 3D yet) */}
-      {web ? (
+      {/* compare the runners (web, wide screens; the editor has the switch too) */}
+      {web && width >= 520 ? (
         <View style={[s.switch, px && { bottom: 46 }]}>
-          {(['2d', '3d'] as const).map((k) => (
+          {(['2d', 'pixel', '3d'] as const).map((k) => (
             <Pressable key={k} accessibilityRole="button" accessibilityState={{ selected: style === k }} onPress={() => setRunnerStyle(k)}
               style={[s.switchBtn, style === k && s.switchOn]}>
               <Text style={[s.switchText, style === k && { color: colors.onAccent }]}>{k.toUpperCase()}</Text>

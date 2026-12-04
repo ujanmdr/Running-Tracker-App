@@ -1,0 +1,52 @@
+/**
+ * The illustrated runner from Ujan's sprite sheet (assets/runner, 20 frames in a 5 x 4 grid).
+ * Frames were cut out, the white background removed and the feet lined up on one baseline
+ * (cell 158 x 238 px, anchor at x 93, soles on row 235).
+ *
+ * The clothes (singlet, headband, wristbands, shorts stripes) are stored grey in the base image;
+ * a mask of just those pixels is drawn over it in the kit colour with a multiply blend, so the
+ * runner wears your squad or kit colour with the original shading. Everything else is fixed art.
+ */
+import React from 'react';
+import { Image, View, type StyleProp, type ViewStyle } from 'react-native';
+
+const BASE = require('../../../assets/runner/runner-base.png');
+const MASK = require('../../../assets/runner/runner-kit-mask.png');
+
+export const SHEET = { cellW: 158, cellH: 238, cols: 5, rows: 4, anchorX: 93, baseline: 235 };
+
+export type SheetPose = 'stand' | 'cheer' | 'walk' | 'run' | 'sprint' | 'jump' | 'rest';
+
+/** Frame index (0-19) for a pose and a running frame counter. */
+export function sheetFrame(pose: SheetPose, i: number): number {
+  switch (pose) {
+    case 'run': return i % 5; // row 1: running cycle
+    case 'walk': return 5 + (i % 5); // row 2: walking cycle
+    case 'sprint': return 10 + (i % 5); // row 3: sprint with speed lines
+    case 'cheer': return i % 2 ? 17 : 16; // arms up / ready
+    case 'jump': return 17;
+    case 'rest': return 19; // crouched, catching breath
+    default: return 16; // ready stance
+  }
+}
+
+/**
+ * One frame, drawn `scale` screen px per sheet px. `crop` shows part of the cell ([x, y, w, h] in
+ * sheet px) for portraits. `widen` stretches the body sideways (fitness stages).
+ */
+export function SheetRunner({ frame, scale, kit, crop, widen = 1, style }: {
+  frame: number; scale: number; kit: string; crop?: [number, number, number, number]; widen?: number; style?: StyleProp<ViewStyle>;
+}) {
+  const { cellW, cellH, cols, rows } = SHEET;
+  const [cx, cy, cw, ch] = crop ?? [0, 0, cellW, cellH];
+  const col = frame % cols, row = Math.floor(frame / cols);
+  const full = { width: cellW * cols * scale, height: cellH * rows * scale };
+  return (
+    <View style={[{ width: cw * scale, height: ch * scale, overflow: 'hidden' }, widen !== 1 && { transform: [{ scaleX: widen }] }, style]}>
+      <View style={{ position: 'absolute', left: -(col * cellW + cx) * scale, top: -(row * cellH + cy) * scale, ...full }}>
+        <Image source={BASE} style={{ position: 'absolute', left: 0, top: 0, ...full }} />
+        <Image source={MASK} style={{ position: 'absolute', left: 0, top: 0, ...full, tintColor: kit, mixBlendMode: 'multiply' }} />
+      </View>
+    </View>
+  );
+}
