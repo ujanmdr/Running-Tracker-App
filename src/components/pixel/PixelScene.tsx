@@ -15,13 +15,19 @@ import Svg, { G, Path, Rect } from 'react-native-svg';
 import type { Layers } from '../../avatar/catalog';
 import { CRISP, SpriteG } from './PixelSprite';
 import { SHEET, SheetRunner, sheetFrame, type SheetPose } from './SheetRunner';
+import { newMotion, VillageFx } from './VillageFx';
 import { FRAMES, GROUND_ROW, HIP_COL, type PoseKind } from './sprite';
 
 // the village strip (assets/scene/village-strip.jpg): its size, and where the stone path is
 const VILLAGE = require('../../../assets/scene/village-strip.jpg');
+// the stone path and grass along the bottom of the strip (from 79% down), a nearer layer that moves faster
+const VILLAGE_PATH = require('../../../assets/scene/village-path.png');
+const PATH_TOP = 568 / 720;
 const STRIP = { w: 3390, h: 720, ground: 0.875 };
-/** How fast the village slides past, as a share of the runner's own speed (1 = feet locked to the path). */
+/** How fast the path slides past, as a share of the runner's own speed (1 = feet locked to the path). */
 const BG_SPEED = 0.5;
+/** The village and mountains behind the path move slower, for depth. */
+const BG_FAR = 0.3;
 /** Extra size for the illustrated runner (feet stay on the path). */
 const RUNNER_ZOOM = 1.3;
 /** Height to draw the village at: on Home it fills the scene; in the studio the path sits at 47% height. */
@@ -141,12 +147,16 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
   const build = fitness < 0 ? 'fat' : 'slim';
   // village scroll, moved every frame without re-rendering: screen px per world unit, tile width
   const [bgX] = React.useState(() => new Animated.Value(0));
+  const [nearX] = React.useState(() => new Animated.Value(0));
+  const [bob] = React.useState(() => new Animated.Value(0));
+  const motion = React.useRef(newMotion());
   const bgFit = React.useRef({ k: 2.75, tile: 2000 });
 
   React.useEffect(() => {
     let raf = 0, last = performance.now(), lastPaint = 0;
     const t0 = (t0Ref.current = last);
-    let scroll = 0, phase = 0, sphase = 0, sf = 15, bg = 0;
+    let scroll = 0, phase = 0, sphase = 0, sf = 15, far = 0, near = 0, fall = 0, skidded = false;
+    const mo = motion.current;
     const lap = 11 + heft * 5, rest = 2.6 + heft * 2.2;
     // the illustrated runner turns to face you to wave, then turns back and runs
     const plan: [Step, number][] = sheet
@@ -168,7 +178,11 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
       for (const [s, d] of plan) { if (u < d) { step = s; into = u; dur = d; break; } u -= d; }
       let kind: PoseKind = step === 'turn' || step === 'unturn' ? 'stand' : step, frame = 0;
       if (step === 'run') {
-        const speed = top * Math.min(1, into / ramp, (dur - into) / (sheet ? 2.8 : 1.3));
+        // ease in through walk, run and sprint; the illustrated runner pulls up quicker, with a skid
+        const stop = sheet ? 1.5 : 1.3;
+        const ease = (x: number) => x * x * (3 - 2 * x);
+        const speed = top * Math.min(1, ease(Math.min(1, into / ramp)), Math.min(1, (dur - into) / stop));
+        const braking = sheet && dur - into < stop;
         scroll += speed * dt;
         phase += (speed * dt) / 30; // one stride cycle per 30 units
         frame = Math.floor(((phase % 1) + 1) * FRAMES.run) % FRAMES.run;
@@ -177,14 +191,28 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
           // gait by speed; each 5-frame cycle covers a stride that grows with the gait
           const gait: SheetPose = speed < 6 ? 'stand' : speed < 38 ? 'walk' : speed < 85 ? 'run' : 'sprint';
           sphase += (speed * dt) / (gait === 'walk' ? 26 : gait === 'run' ? 44 : 62);
-          sf = sheetFrame(gait, Math.floor(sphase * 5));
-          // the village slides past only while the legs are moving, at the runner's speed
+          const skid = braking && speed < 48 && speed >= 6;
+          sf = skid ? 16 : sheetFrame(gait, Math.floor(sphase * 5));
+          if (into < 1) skidded = false;
+          // the village slides past only while the legs are moving: the path at the runner's pace,
+          // the houses and mountains behind it slower
           if (gait !== 'stand') {
-            bg += speed * dt * bgFit.current.k * BG_SPEED;
-            bgX.setValue(-(bg % bgFit.current.tile));
+            const px = speed * dt * bgFit.current.k;
+            far += px * BG_FAR;
+            near += px * BG_SPEED;
+            bgX.setValue(-(far % bgFit.current.tile));
+            nearX.setValue(-(near % bgFit.current.tile));
           }
+          // a footfall twice per stride kicks up dust; a skid kicks up a bigger cloud once
+          const f = Math.floor(sphase * 2);
+          if (f !== fall && gait !== 'stand' && !skid) { fall = f; mo.steps.push({ t, near, size: Math.min(1, speed / top) * 0.7 }); }
+          if (skid && !skidded) { skidded = true; mo.steps.push({ t, near, size: 1 }, { t: t + 0.12, near, size: 0.8 }); }
+          if (mo.steps.length > 12) mo.steps.splice(0, mo.steps.length - 12);
+          // a gentle bob with each stride, more at speed
+          bob.setValue(gait === 'stand' || skid ? 0 : -Math.abs(Math.sin(sphase * Math.PI * 2)) * (1 + speed / top) * bgFit.current.k * 0.7);
         }
-      } else if (step === 'wave') { frame = Math.floor(t * 7) % FRAMES.wave; sf = sheetFrame('wave', Math.floor(t * 3.2)); }
+      } else if (sheet) { bob.setValue(0); }
+      if (step === 'run') { /* handled above */ } else if (step === 'wave') { frame = Math.floor(t * 7) % FRAMES.wave; sf = sheetFrame('wave', Math.floor(t * 3.2)); }
       else if (step === 'turn') sf = sheetFrame('turn', Math.floor((into / dur) * 4));
       else if (step === 'unturn') sf = sheetFrame('turn', 3 - Math.floor((into / dur) * 4));
       else if (step === 'rest') { frame = Math.floor(t * 2.4) % FRAMES.rest; sf = sheetFrame('rest', 0); }
@@ -192,6 +220,7 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
       const jt = t - jumpAt.current;
       let lift = 0;
       if (jt >= 0 && jt < 0.55 && step !== 'run') { kind = 'jump'; frame = 0; sf = sheetFrame('jump', 0); lift = Math.sin((jt / 0.55) * Math.PI) * 12; }
+      mo.t = t; mo.near = near; mo.far = far; mo.lift = lift * bgFit.current.k;
 
       if (now - lastPaint > 55) {
         lastPaint = now;
@@ -202,7 +231,7 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [studio, heft, sheet, bgX]);
+  }, [studio, heft, sheet, bgX, nearX, bob]);
 
   // the same fit as below, for the scroll loop: px per world unit and the village tile width
   React.useEffect(() => {
@@ -234,11 +263,13 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
       const tileW = Math.round((STRIP.w * imgH) / STRIP.h);
       const footX = -x0 * k, footY = STRIP.ground * imgH - view.lift * k;
       overlay = (
-        <View pointerEvents="none" style={{ position: 'absolute', left: footX - SHEET.anchorX * s, top: footY - SHEET.baseline * s }}>
+        <Animated.View pointerEvents="none" style={{ position: 'absolute', left: footX - SHEET.anchorX * s, top: footY - SHEET.baseline * s, transform: [{ translateY: bob }] }}>
           <SheetRunner frame={view.sf} scale={s} build={build} />
-        </View>
+        </Animated.View>
       );
       const copies = Math.ceil(size.w / tileW) + 1;
+      const pathTop = PATH_TOP * imgH, pathH = imgH - pathTop;
+      const groundY = STRIP.ground * imgH;
       return (
         <View style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]} onLayout={onLayout}>
           <Pressable
@@ -252,7 +283,14 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
                 <Image key={i} source={VILLAGE} style={{ width: tileW, height: imgH }} />
               ))}
             </Animated.View>
+            <Animated.View style={{ position: 'absolute', left: 0, top: pathTop, height: pathH, width: tileW * copies, flexDirection: 'row', transform: [{ translateX: nearX }] }}>
+              {Array.from({ length: copies }, (_, i) => (
+                <Image key={i} source={VILLAGE_PATH} style={{ width: tileW, height: pathH }} />
+              ))}
+            </Animated.View>
+            <VillageFx layer="back" motion={motion} width={size.w} height={imgH} footX={footX} footY={groundY} scale={s} />
             {overlay}
+            {studio ? null : <VillageFx layer="front" motion={motion} width={size.w} height={imgH} footX={footX} footY={groundY} scale={s} />}
           </Pressable>
         </View>
       );
