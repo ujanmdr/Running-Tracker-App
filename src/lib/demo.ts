@@ -4,6 +4,7 @@
  * Changes are kept in the browser (localStorage) so a page refresh doesn't lose them.
  * Nothing here talks to a server.
  */
+import { countedKm, targetKm, targetPoints } from './league';
 import { randomLayers, levelProgress, type Layers } from '../avatar/catalog';
 import { COMEBACK_XP, MAX_REST_DAYS, computeFitness, pauseDaysLeft, type MyFitness, type Pause } from './fitness';
 
@@ -133,7 +134,7 @@ function seedDB(): DB {
 }
 
 // matemates' fixed weekly numbers (km, run days)
-const MATE_WEEK = [[18.4, 3], [12.1, 2], [22.7, 4], [6.3, 1], [15.0, 3]];
+const MATE_WEEK = [[9.4, 3], [6.1, 2], [11.7, 4], [3.3, 1], [7.0, 3]];
 const OPP_WEEK_PTS = 1240;
 // squadmates' fitness: race ready, lazy, race ready, couch mode, lazy
 const MATE_FITNESS = [0, -0.3, 0, -0.8, -0.15];
@@ -191,53 +192,56 @@ function mateWeek(userId: string) {
   const bonus = days >= 3 ? 20 : 0;
   return { km, points: Math.floor(km * 10) + bonus, bonus, run_days: days };
 }
-const side = (s: Row, score: number) => ({
-  id: s.id, name: s.name, badge: s.badge, primary_color: s.primary_color, secondary_color: s.secondary_color, score,
-});
 const squadById = (id: string) => db.squads.find((s) => s.id === id)!;
+
+// ---------- weekly km targets ----------
+const DEMO_TIER = 3;
+const DEMO_TIER_COUNT = 5;
+const DEMO_WEEKS = 8;
+// share of the target the other squads cover, and how far through the week we are
+const OPP_PCT: Record<number, number> = { 2: 0.98, 3: 0.84, 4: 1.08, 5: 0.66, 6: 0.48 };
+const MY_PAST_PCT = [0.92, 1.04];
+const weekFraction = () => Math.min(1, Math.max(0.15, (Date.now() - weekStart().getTime()) / (7 * DAY)));
+/** A squad's counted km this week (its best five runners, each capped). */
+function squadWeekKm(squadId: string, target: number) {
+  if (squadId === mySquad()?.id) {
+    const mates = db.squad_members.filter((m) => m.squad_id === squadId && !m.left_at && m.user_id !== ME);
+    return countedKm([myWeek().km, ...mates.map((m) => mateWeek(m.user_id).km)], target);
+  }
+  const i = Number(squadId.split('-')[1] ?? 2);
+  return +(target * (OPP_PCT[i] ?? 0.7) * weekFraction()).toFixed(2);
+}
+/** A finished week (1-based) for a squad: km counted against the target. */
+function squadPastKm(squadId: string, week: number, target: number) {
+  if (squadId === mySquad()?.id) return +(target * MY_PAST_PCT[week - 1]).toFixed(2);
+  const i = Number(squadId.split('-')[1] ?? 2);
+  const wobble = (((i * 37 + week * 29) % 21) - 10) / 100;
+  return +(target * Math.max(0.1, (OPP_PCT[i] ?? 0.7) + wobble)).toFixed(2);
+}
 
 function division() {
   const sq = mySquad();
   if (!sq) return null;
   const ids = db.squads.map((s) => s.id);
-  const seasonStart = new Date(weekStart().getTime() - 2 * 7 * DAY);
-  // round-robin, 5 weeks: weeks 1-2 done, week 3 live, weeks 4-5 upcoming
-  const pairings = [
-    [[0, 1], [2, 3], [4, 5]], [[0, 2], [1, 4], [3, 5]], [[0, 3], [1, 5], [2, 4]], [[0, 4], [1, 3], [2, 5]], [[0, 5], [1, 2], [3, 4]],
-  ];
-  const fixtures: Row[] = [];
-  const stats: Record<string, Row> = {};
-  ids.forEach((id) => (stats[id] = { played: 0, won: 0, drawn: 0, lost: 0, pts: 0, points_for: 0, points_against: 0 }));
-  let fid = 1;
-  pairings.forEach((week, w) => {
-    week.forEach(([a, b]) => {
-      const home = ids[a], away = ids[b];
-      const done = w < 2;
-      const live = w === 2;
-      let hp: number | null = null, ap: number | null = null;
-      if (done) { hp = 380 + ((a * 53 + w * 31) % 220) + (a === 0 ? 260 : 0); ap = 360 + ((b * 47 + w * 29) % 240) + (b === 0 ? 260 : 0); }
-      if (live) { hp = squadScore(home); ap = squadScore(away); }
-      fixtures.push({
-        id: fid++, week_no: w + 1, week_start: ymd(seasonStart.getTime() + w * 7 * DAY), is_final: false,
-        status: done ? 'final' : live ? 'live' : 'scheduled', home: squadById(home).name, away: squadById(away).name,
-        home_id: home, away_id: away, home_pts: hp, away_pts: ap,
-      });
-      if (done && hp != null && ap != null) {
-        const H = stats[home], A = stats[away];
-        H.played++; A.played++; H.points_for += hp; H.points_against += ap; A.points_for += ap; A.points_against += hp;
-        if (hp > ap) { H.won++; A.lost++; H.pts += 3; } else if (ap > hp) { A.won++; H.lost++; A.pts += 3; } else { H.drawn++; A.drawn++; H.pts++; A.pts++; }
-      }
-    });
-  });
+  const seasonStart = new Date(weekStart().getTime() - 2 * 7 * DAY); // weeks 1-2 done, week 3 live
+  const target = targetKm(DEMO_TIER);
+  const done = [1, 2];
   const table = ids.map((id) => {
     const s = squadById(id);
+    const past = done.map((w) => squadPastKm(id, w, target));
+    const pts = past.map((km) => targetPoints((100 * km) / target));
     return { squad_id: id, name: s.name, badge: s.badge, primary_color: s.primary_color, secondary_color: s.secondary_color,
-      ...stats[id], final_pos: null } as Row;
-  }).sort((x, y) => y.pts - x.pts || (y.points_for - y.points_against) - (x.points_for - x.points_against));
+      played: done.length, full_weeks: past.filter((km) => km >= target).length, pts: pts.reduce((a, b) => a + b, 0),
+      km: +past.reduce((a, b) => a + b, 0).toFixed(2), week_km: squadWeekKm(id, target), final_pos: null } as Row;
+  }).sort((x, y) => y.pts - x.pts || y.km - x.km || y.week_km - x.week_km);
+  const weeks = done.map((w) => {
+    const km = squadPastKm(sq.id, w, target);
+    return { week_no: w, week_start: ymd(seasonStart.getTime() + (w - 1) * 7 * DAY), km, target_km: target, pts: targetPoints((100 * km) / target) };
+  });
   return {
-    division: { id: 1, name: 'Division 3', tier: 3, tier_count: 5 },
-    season: { number: 1, starts_on: ymd(seasonStart), ends_on: ymd(seasonStart.getTime() + 5 * 7 * DAY - DAY), status: 'active' },
-    table, fixtures,
+    division: { id: 1, name: `Division ${DEMO_TIER}`, tier: DEMO_TIER, tier_count: DEMO_TIER_COUNT },
+    season: { number: 1, starts_on: ymd(seasonStart), ends_on: ymd(seasonStart.getTime() + DEMO_WEEKS * 7 * DAY - DAY), status: 'active' },
+    target_km: target, week_no: 3, week_start: ymd(weekStart()), table, weeks,
   };
 }
 
@@ -245,12 +249,10 @@ function myMatch() {
   const sq = mySquad();
   if (!sq) return { state: 'no_squad' };
   const d = division()!;
-  const f = d.fixtures.find((x) => x.status === 'live' && (x.home_id === sq.id || x.away_id === sq.id));
-  if (!f) return { state: 'no_match', season_starts_on: null, my_week_points: myWeek().points };
-  const h = squadById(f.home_id), a = squadById(f.away_id);
   return {
-    state: 'match', fixture_id: f.id, week_no: f.week_no, is_final: false, division: d.division.name, division_id: 1,
-    season: 1, week_start: f.week_start, home: side(h, squadScore(h.id)), away: side(a, squadScore(a.id)),
+    state: 'target', division: d.division.name, division_id: 1, season: 1, week_no: d.week_no, week_start: d.week_start,
+    target_km: d.target_km, km: +squadWeekKm(sq.id, d.target_km).toFixed(2),
+    squad: { id: sq.id, name: sq.name, badge: sq.badge, primary_color: sq.primary_color, secondary_color: sq.secondary_color },
   };
 }
 

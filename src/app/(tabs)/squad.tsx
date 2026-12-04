@@ -26,7 +26,7 @@ export default function SquadTab() {
     return (
       <Screen>
         <H1>Squad</H1>
-        <Empty title="Run for a team" body="Squads of 5 to 10 runners play one match a week against another squad in your city. The top 5 runners' points make the score.">
+        <Empty title="Run for a team" body="Squads of 5 to 10 runners share a weekly km target in their city's division. The best 5 runners' kilometres count, and covering the whole target earns the top points.">
           <View style={{ alignSelf: 'stretch', gap: 8 }}>
             <Button title="Create a squad" onPress={() => router.push('/squad/create')} />
             <Button title="Join or find a squad" variant="secondary" onPress={() => router.push('/squad/join')} />

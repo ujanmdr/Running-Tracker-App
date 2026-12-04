@@ -28,15 +28,20 @@ export type SquadSide = { id: string; name: string; badge: Record<string, unknow
 export type Match =
   | { state: 'no_squad' }
   | { state: 'no_match'; season_starts_on: string | null; my_week_points: number }
-  | { state: 'match' | 'bye'; fixture_id: number; week_no: number; is_final: boolean; division: string; division_id: number;
-      season: number; week_start: string; home: SquadSide; away: SquadSide | null };
+  | { state: 'target'; division: string; division_id: number; season: number; week_no: number; week_start: string;
+      target_km: number; km: number;
+      squad: { id: string; name: string; badge: Record<string, unknown>; primary_color: string; secondary_color: string } };
+/** Every week a squad has a km target for its division; points come from how much of it the squad covers. */
 export type DivisionInfo = {
   division: { id: number; name: string; tier: number; tier_count?: number };
   season: { number: number; starts_on: string; ends_on: string; status: string };
+  target_km: number;
+  week_no: number;
+  week_start: string;
   table: { squad_id: string; name: string; badge: Record<string, unknown>; primary_color: string; secondary_color: string;
-           played: number; won: number; drawn: number; lost: number; pts: number; points_for: number; points_against: number; final_pos: number | null }[];
-  fixtures: { id: number; week_no: number; week_start: string; is_final: boolean; status: string; home: string | null; away: string | null;
-              home_id: string | null; away_id: string | null; home_pts: number | null; away_pts: number | null }[];
+           played: number; full_weeks: number; pts: number; km: number; week_km: number; final_pos: number | null }[];
+  /** My squad's finished weeks. */
+  weeks: { week_no: number; week_start: string; km: number; target_km: number; pts: number }[];
 } | null;
 export type Regions = { city_id: number; city: string; province_id: number; province: string; country_id: number; country: string } | null;
 export type BoardRow = { rank: number; id: string; name: string; sub: string | null; km: number; points: number;

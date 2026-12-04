@@ -7,10 +7,11 @@ import { Glyph } from '../../components/glyphs';
 import { Podium, type PodiumEntry } from '../../components/Podium';
 import { ProfileAvatar } from '../../components/ProfileAvatar';
 import { TierBadge } from '../../components/TierBadge';
-import { Body, Card, Chip, Empty, H2, Label, Loading, Row, Screen } from '../../components/ui';
+import { TargetProgress } from '../../components/TargetProgress';
+import { Body, Card, Chip, Empty, H2, Label, Loading, ProgressBar, Row, Screen } from '../../components/ui';
 import { profilePhoto, squadLogo, useDivision, useLeaderboard, useMe, useMySquad, useRegions, type BoardRow } from '../../lib/api';
 import { distance, shortDate } from '../../lib/format';
-import { advanceLine, countdown, relegationFrom, seasonWeek, tierColor, tierRow, weekEndsAt } from '../../lib/league';
+import { POINT_STEPS, RUNNER_CAP_MULT, TARGET_RUNNERS, advanceLine, countdown, relegationFrom, seasonWeek, tierColor, tierRow, weekEndsAt } from '../../lib/league';
 import { colors, font, glass } from '../../lib/theme';
 
 type Scope = 'city' | 'province' | 'country';
@@ -103,8 +104,9 @@ function TierRow({ tier, count }: { tier: number; count: number }) {
   );
 }
 
-function RankRow({ rank, face, name, sub, value, bolt, me, zone }: {
+function RankRow({ rank, face, name, sub, value, bolt, me, zone, progress }: {
   rank: number; face: React.ReactNode; name: string; sub?: string | null; value: string; bolt?: boolean; me?: boolean; zone?: 'down';
+  progress?: number;
 }) {
   return (
     <View accessibilityLabel={`${rank}. ${name}${me ? ' (you)' : ''}, ${value}`}
@@ -117,6 +119,7 @@ function RankRow({ rank, face, name, sub, value, bolt, me, zone }: {
       <View style={{ flex: 1 }}>
         <Text style={{ ...font.bold, color: colors.ink, fontSize: 15 }} numberOfLines={1}>{name}{me ? ' (you)' : ''}</Text>
         {sub ? <Text style={{ color: colors.muted, fontSize: 12.5 }} numberOfLines={1}>{sub}</Text> : null}
+        {progress != null ? <View style={{ marginTop: 5 }}><ProgressBar pct={progress} color={progress >= 1 ? colors.accent : colors.lavender} height={4} /></View> : null}
       </View>
       <Text style={{ ...font.bold, color: colors.ink, fontSize: 15 }}>{value}</Text>
       {bolt ? <Glyph name="bolt" size={15} color={colors.accent} /> : null}
@@ -135,6 +138,7 @@ function ZoneLine({ label, color }: { label: string; color: string }) {
 }
 
 const big3d = Platform.OS === 'web';
+const km1 = (n: number) => (Math.round(n * 10) / 10).toString();
 
 // ---------- my division ----------
 
@@ -151,16 +155,16 @@ function Division() {
       />
     );
   }
-  const { division, season, table, fixtures } = d.data;
+  const { division, season, table, weeks, target_km: target } = d.data;
   const myId = squad.data?.squad.id;
   const tiers = Math.max(division.tier_count ?? division.tier, division.tier);
   const down = relegationFrom(division.tier, tiers, table.length);
-  const weeks = Array.from(new Set(fixtures.map((f) => f.week_no))).sort((a, b) => a - b);
+  const mine = table.find((r) => r.squad_id === myId);
 
   const start = Date.parse(`${season.starts_on}T00:00:00Z`);
   const end = Date.parse(`${season.ends_on}T00:00:00Z`) + 86_400_000;
   const pill = now.getTime() < start ? `Starts in ${countdown(start - now.getTime())}`
-    : now.getTime() >= end || season.status === 'finished' ? 'Season over'
+    : now.getTime() >= end || season.status === 'complete' ? 'Season over'
     : `${countdown(weekEndsAt(now).getTime() - now.getTime())} left in week ${seasonWeek(season.starts_on, now)}`;
 
   const badgeFace = (r: (typeof table)[number], mine: boolean, size: number) => (
@@ -171,7 +175,7 @@ function Division() {
     </View>
   );
   const podium: PodiumEntry[] = table.slice(0, 3).map((r) => ({
-    key: r.squad_id, name: r.name, value: `${r.pts} pts`, isMe: r.squad_id === myId, face: (s) => badgeFace(r, r.squad_id === myId, s),
+    key: r.squad_id, name: r.name, value: `${r.pts} pts`, isMe: r.squad_id === myId, bolt: true, face: (s) => badgeFace(r, r.squad_id === myId, s),
   }));
 
   return (
@@ -180,7 +184,7 @@ function Division() {
         <HeaderGlow color={tierColor(division.tier)} />
         <TierRow tier={division.tier} count={tiers} />
         <Text style={{ ...font.display, fontSize: 28, color: colors.ink, textAlign: 'center' }} accessibilityRole="header">{division.name}</Text>
-        <Body muted style={{ textAlign: 'center', fontSize: 14 }}>{advanceLine(division.tier, tiers, table.length)}</Body>
+        <Body muted style={{ textAlign: 'center', fontSize: 14 }}>Cover {Math.round(target)} km as a squad each week for full points</Body>
         <View style={{ height: 4 }} />
         <CountdownPill text={pill} />
       </View>
@@ -190,38 +194,63 @@ function Division() {
       <View style={{ gap: 8, marginTop: -4 }}>
         {table.slice(3).map((r, k) => {
           const rank = k + 4;
-          const gd = r.points_for - r.points_against;
           return (
             <React.Fragment key={r.squad_id}>
               {down != null && rank === down ? <ZoneLine label="Relegation zone" color={colors.trackRed} /> : null}
               <RankRow rank={rank} me={r.squad_id === myId} zone={down != null && rank >= down ? 'down' : undefined}
                 face={<Badge badge={r.badge} primary={r.primary_color} secondary={r.secondary_color} size={34} />}
-                name={r.name} sub={`W${r.won} D${r.drawn} L${r.lost} · ${gd > 0 ? '+' : ''}${gd}`} value={`${r.pts} pts`} />
+                name={r.name} sub={`${km1(r.week_km)} / ${km1(target)} km this week`} progress={r.week_km / target}
+                value={`${r.pts} pts`} bolt />
             </React.Fragment>
           );
         })}
         <Label style={{ textAlign: 'center', marginTop: 4 }}>
-          Season {season.number} · {shortDate(season.starts_on)} to {shortDate(season.ends_on)} · Win 3, draw 1
+          Season {season.number} · {shortDate(season.starts_on)} to {shortDate(season.ends_on)}
         </Label>
+        <Body muted style={{ textAlign: 'center', fontSize: 13 }}>{advanceLine(division.tier, tiers, table.length)}</Body>
       </View>
 
-      <Card>
-        <H2>Fixtures</H2>
-        {weeks.map((w) => (
-          <View key={w} style={{ gap: 4 }}>
-            <Label>{fixtures.find((f) => f.week_no === w)?.is_final ? 'Cup final' : `Week ${w}`} · {shortDate(fixtures.find((f) => f.week_no === w)!.week_start)}</Label>
-            {fixtures.filter((f) => f.week_no === w).map((f) => (
-              <Row key={f.id} style={{ paddingVertical: 2 }}>
-                <Text style={[td, { flex: 1, textAlign: 'right', fontWeight: f.home_id === myId ? '900' : '500' }]} numberOfLines={1}>{f.home}</Text>
-                <Text style={[td, { width: 70, textAlign: 'center', fontWeight: '900' }]}>
-                  {f.away_id == null ? 'bye' : f.home_pts != null ? `${f.home_pts}–${f.away_pts}` : 'v'}
-                </Text>
-                <Text style={[td, { flex: 1, fontWeight: f.away_id === myId ? '900' : '500' }]} numberOfLines={1}>{f.away ?? ''}</Text>
-              </Row>
-            ))}
-          </View>
-        ))}
+      {mine ? (
+        <Card style={{ gap: 12 }}>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <H2>Your squad this week</H2>
+            <Label>Week {d.data.week_no}</Label>
+          </Row>
+          <TargetProgress km={mine.week_km} target={target} />
+        </Card>
+      ) : null}
+
+      <Card style={{ gap: 10 }}>
+        <H2>How points work</H2>
+        <Body muted style={{ fontSize: 13.5 }}>
+          Your best 5 runners&apos; kilometres add up (one runner counts for at most {Math.round((RUNNER_CAP_MULT * target) / TARGET_RUNNERS)} km).
+          The share of the {Math.round(target)} km target you cover sets the points. Past 100% adds bonus points up to 120.
+        </Body>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          {POINT_STEPS.map((x) => (
+            <View key={x.pct} style={{ flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: 14, backgroundColor: x.pct === 100 ? colors.accentSoft : colors.surface2 }}>
+              <Text style={{ ...font.semi, fontSize: 12, color: colors.muted }}>{x.pct}%</Text>
+              <Text style={{ ...font.bold, fontSize: 16, color: x.pct === 100 ? colors.accent : colors.ink }}>{x.pts}</Text>
+            </View>
+          ))}
+        </View>
       </Card>
+
+      {weeks.length ? (
+        <Card style={{ gap: 10 }}>
+          <H2>Your weeks</H2>
+          {weeks.map((w) => (
+            <View key={w.week_no} style={{ gap: 4 }}>
+              <Row style={{ justifyContent: 'space-between' }}>
+                <Label>Week {w.week_no} · {shortDate(w.week_start)}</Label>
+                <Text style={{ ...font.bold, fontSize: 14, color: w.km >= w.target_km ? colors.accent : colors.ink }}>{w.pts} pts</Text>
+              </Row>
+              <ProgressBar pct={w.km / w.target_km} color={w.km >= w.target_km ? colors.accent : colors.lavender} height={6} />
+              <Text style={{ color: colors.muted, fontSize: 12.5 }}>{km1(w.km)} of {km1(w.target_km)} km</Text>
+            </View>
+          ))}
+        </Card>
+      ) : null}
     </>
   );
 }
@@ -303,4 +332,3 @@ function Boards() {
   );
 }
 
-const td = { fontSize: 14, color: colors.ink };
