@@ -26,6 +26,8 @@ type Props = {
   variant?: 'stadium' | 'turntable';
   style?: StyleProp<ViewStyle>;
   fitness?: number;
+  /** 'model' uses the downloaded 3D character (stadium only); default is the built runner */
+  character?: 'built' | 'model';
 };
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
@@ -35,7 +37,7 @@ const TRACK_R = 22.8; // the runner stands in lane 2 (the camera must stay insid
 
 export function Stage3D(props: Props) {
   const host = useRef<React.ComponentRef<typeof View>>(null);
-  const key = JSON.stringify([props.layers, props.kit, props.kitTrim, props.mood, props.variant ?? 'stadium',
+  const key = JSON.stringify([props.layers, props.kit, props.kitTrim, props.mood, props.variant ?? 'stadium', props.character,
     Math.round((props.fitness ?? 0) * 20) / 20]);
 
   useEffect(() => {
@@ -106,7 +108,8 @@ function mount(el: HTMLDivElement, p: Props) {
   const world = isTurntable ? buildPedestal() : buildStadium();
   scene.add(world.group);
 
-  const runner = buildRunner(p);
+  const runner: { root: THREE.Object3D; triggerReact(): void; setAction: ReturnType<typeof makeDriver>['setAction']; animate(t: number): void; dispose?: () => void } =
+    p.character === 'model' && !isTurntable ? buildModelRunner(p) : buildRunner(p);
   runner.root.position.set(0, 0, centerZ);
   scene.add(runner.root);
 
@@ -259,6 +262,7 @@ function mount(el: HTMLDivElement, p: Props) {
 
   return () => {
     cancelAnimationFrame(raf);
+    runner.dispose?.();
     ro.disconnect();
     canvas.removeEventListener('pointerdown', onDown);
     canvas.removeEventListener('dblclick', onDblClick);
@@ -1146,8 +1150,24 @@ function buildRunner(p: Props) {
     }
   }
 
+  return { root, ...makeDriver({ root, body, head, legs, knees, arms, elbows, blob, eyes, swing }, p, heft) };
+}
+
+type Action = 'idle' | 'run' | 'wave' | 'brake' | 'breath' | 'step';
+type RigParts = {
+  root: THREE.Object3D; body: THREE.Object3D; head: THREE.Object3D;
+  legs: THREE.Object3D[]; knees: THREE.Object3D[]; arms: THREE.Object3D[]; elbows: THREE.Object3D[];
+  blob: THREE.Object3D; eyes: THREE.Object3D[]; swing: THREE.Object3D[];
+};
+
+/**
+ * The runner's motion: idle sway, wave, run cycle, braking step, catching breath and turning steps.
+ * It poses a simple joint rig (legs/knees/arms/elbows/body/head groups). The built runner is that rig;
+ * the downloaded model copies the rig's pose onto its skeleton every frame (see buildModelRunner).
+ */
+function makeDriver(parts: RigParts, p: Props, heft: number) {
+  const { root, body, head, legs, knees, arms, elbows, blob, eyes, swing } = parts;
   // an action set by the stage's idle loop overrides the mood pose ('run' = full sprint, 'wave' = hello)
-  type Action = 'idle' | 'run' | 'wave' | 'brake' | 'breath' | 'step';
   let action: Action | null = null;
   let runSpeed = 0; // world units per second along the track
   let runPhase = 0; // stride cycle, advanced by distance so feet don't skate
@@ -1157,7 +1177,6 @@ function buildRunner(p: Props) {
   let lastT = 0;
 
   return {
-    root,
     triggerReact() {
       reactStart = lastT;
     },
@@ -1423,4 +1442,166 @@ export function renderHeadshot(p: Omit<Props, 'mood' | 'variant' | 'style'>, px 
   } catch {
     return null;
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Downloaded runner: "Creative Characters FREE" by ithappy (royalty-free), a skinned glTF with a
+// humanoid skeleton and a set of swappable outfit pieces. It has no animation clips, so the same
+// motion driver as the built runner poses an invisible joint rig, and every frame that pose is
+// copied onto the model's bones as rotations about the character's own axes.
+
+const MODEL_URL = '/models/runner.glb';
+let modelPromise: Promise<THREE.Group> | null = null;
+const loadModel = () => {
+  if (!modelPromise) {
+    modelPromise = import('three/examples/jsm/loaders/GLTFLoader.js')
+      .then(({ GLTFLoader }) => new GLTFLoader().loadAsync(MODEL_URL))
+      .then((g) => g.scene);
+    modelPromise.catch(() => { modelPromise = null; });
+  }
+  return modelPromise;
+};
+
+const MODEL_SCALE = 1.36; // the model is 1.83 m tall; this matches the built runner's height on screen
+
+function buildModelRunner(p: Props) {
+  const L = resolve(p.layers);
+  const heft = heftOf(p);
+  const root = new THREE.Group();
+
+  const blob = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.1), new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false }));
+  blob.rotation.x = -Math.PI / 2;
+  blob.position.y = 0.03;
+  root.add(blob);
+
+  // an invisible joint rig, laid out like the built runner, for the motion driver to pose
+  const g = () => new THREE.Group();
+  const body = g(), head = g();
+  body.position.y = 0.7;
+  const legs = [g(), g()], knees = [g(), g()], arms = [g(), g()], elbows = [g(), g()];
+  legs.forEach((l) => { l.position.y = 0.7; });
+  arms.forEach((a, i) => { a.rotation.z = (i ? 1 : -1) * 0.12; });
+  const drv = makeDriver({ root, body, head, legs, knees, arms, elbows, blob, eyes: [], swing: [] }, p, heft);
+
+  // which outfit pieces to show, from the avatar layers
+  const face = p.mood === 'happy' || L.eyes === 'eyes_happy' ? 'Male_emotion_happy_002'
+    : p.mood === 'determined' || L.eyes === 'eyes_focus' ? 'Male_emotion_angry_003' : 'Male_emotion_usual_001';
+  const hairPiece = L.hair === 'buzz' ? null : L.hair === 'curly' || L.hair === 'long' ? 'Hairstyle_male_010' : 'Hairstyle_male_012';
+  const glasses = L.eyewear === 'ew_glasses' ? 'Glasses_004' : L.eyewear === 'ew_shades' ? 'Glasses_006' : null;
+  const show = new Set(['Body_010', 'T_Shirt_009', 'Shorts_003', 'Socks_008', 'Shoe_Sneakers_009', face, hairPiece, glasses].filter(Boolean) as string[]);
+  // flat recolours (the model uses one colour-palette texture for everything)
+  const flat: Record<string, string> = {
+    Body_010: item(L.skin, 'skin').value!,
+    T_Shirt_009: p.kit ?? item(L.kit, 'kit').value!,
+    Socks_008: p.kitTrim ?? '#F4EFE6',
+  };
+  if (hairPiece) flat[hairPiece] = item(L.hairColor, 'hairColor').value!;
+  const tint: Record<string, string> = { Shoe_Sneakers_009: item(L.shoes, 'shoes').value! };
+
+  type Bone = THREE.Object3D;
+  let bones: Record<string, Bone> | null = null;
+  const rest = new Map<Bone, { q: THREE.Quaternion; p: THREE.Vector3; s: THREE.Vector3 }>();
+  const armDown = new Map<Bone, THREE.Quaternion>(); // model-space turn from the T-pose to arms hanging down
+  const model = new THREE.Group();
+  model.scale.setScalar(MODEL_SCALE);
+  let disposed = false;
+
+  loadModel().then((src) => {
+    if (disposed) return;
+    // each stage gets its own copy (skinned meshes need their own skeleton)
+    return import('three/examples/jsm/utils/SkeletonUtils.js').then(({ clone }) => {
+      if (disposed) return;
+      const scene = clone(src) as THREE.Group;
+      const skel = scene.getObjectByName('Skeleton') ?? scene;
+      for (const piece of [...skel.children]) {
+        if (piece.name === 'Root') continue;
+        if (!show.has(piece.name)) { piece.removeFromParent(); continue; }
+        piece.traverse((o) => {
+          const m = o as THREE.SkinnedMesh;
+          if (!m.isMesh) return;
+          m.castShadow = true;
+          m.receiveShadow = true;
+          m.frustumCulled = false; // bones move it outside its bind-pose bounds
+          const mats = (Array.isArray(m.material) ? m.material : [m.material]).map((mt) => {
+            const c = (mt as THREE.MeshStandardMaterial).clone();
+            if (flat[piece.name] && c.name !== 'Glass') { c.map = null; c.color.set(flat[piece.name]); c.roughness = piece.name === 'Body_010' ? 0.5 : 0.75; }
+            if (tint[piece.name]) c.color.set(tint[piece.name]);
+            return c;
+          });
+          m.material = Array.isArray(m.material) ? mats : mats[0];
+        });
+      }
+      const b: Record<string, Bone> = {};
+      scene.traverse((o) => { if ((o as THREE.Bone).isBone) b[o.name] = o; });
+      for (const o of Object.values(b)) rest.set(o, { q: o.quaternion.clone(), p: o.position.clone(), s: o.scale.clone() });
+      model.add(scene);
+      model.updateMatrixWorld(true);
+      // arms: shortest turn from where each upper arm points in the T-pose to straight down
+      const inv = model.getWorldQuaternion(new THREE.Quaternion()).invert();
+      for (const side of ['Left', 'Right']) {
+        const a = b[`${side}Arm`].getWorldPosition(new THREE.Vector3());
+        const f = b[`${side}ForeArm`].getWorldPosition(new THREE.Vector3());
+        const dir = f.sub(a).applyQuaternion(inv).normalize();
+        armDown.set(b[`${side}Arm`], new THREE.Quaternion().setFromUnitVectors(dir, new THREE.Vector3(0, -1, 0)));
+      }
+      bones = b;
+    });
+  }).catch((e) => console.warn('runner model failed to load', e)); // only the contact shadow shows
+  root.add(model);
+
+  // rotate a bone by a model-space rotation (applied on top of what its parents already did)
+  const tmpQ = new THREE.Quaternion(), parentQ = new THREE.Quaternion(), modelInv = new THREE.Quaternion();
+  const turn = (bone: Bone, q: THREE.Quaternion) => {
+    bone.parent!.getWorldQuaternion(parentQ);
+    parentQ.premultiply(modelInv); // parent's rotation within the model
+    tmpQ.copy(parentQ).invert().multiply(q).multiply(parentQ);
+    bone.quaternion.premultiply(tmpQ);
+    bone.updateMatrixWorld(true);
+  };
+  const eq = new THREE.Quaternion();
+  const eul = new THREE.Euler(), eul2 = new THREE.Euler();
+  const turnE = (bone: Bone, r: THREE.Euler, k = 1) => turn(bone, eq.setFromEuler(eul.set(r.x * k, r.y * k, r.z * k)));
+
+  // out of shape: a rounder trunk (the spine bones widen; the neck undoes it so the head keeps its size)
+  const girth = 1 + 0.28 * heft;
+
+  return {
+    root,
+    triggerReact: drv.triggerReact,
+    setAction: drv.setAction,
+    animate(t: number) {
+      drv.animate(t);
+      if (!bones) return;
+      const b = bones;
+      for (const [o, r] of rest) { o.quaternion.copy(r.q); o.position.copy(r.p); o.scale.copy(r.s); }
+      model.updateMatrixWorld(true);
+      model.getWorldQuaternion(modelInv).invert();
+      // hips carry the body's bob and crouch (rig units -> model units)
+      b.Hips.position.y += ((body.position.y - 0.7) * 0.79) / 0.7; // the Root bone above the hips has no transform
+      b.Hips.updateMatrixWorld(true);
+      if (heft > 0) {
+        b.Spine.scale.set(girth, 1, girth);
+        b.Spine1.scale.set(1 + 0.12 * heft, 1, 1 + 0.12 * heft);
+        b.Neck.scale.setScalar(1 / (girth * (1 + 0.12 * heft)));
+        b.Neck.scale.y = 1;
+      }
+      // breathing chest
+      const br = body.scale.x - 1;
+      b.Spine1.scale.x *= 1 + br; b.Spine1.scale.z *= 1 + br;
+      turnE(b.Spine, body.rotation);
+      turnE(b.Neck, head.rotation, 0.5);
+      turnE(b.Head, head.rotation, 0.5);
+      // rig index 0 is the character's right side, 1 its left
+      (['Right', 'Left'] as const).forEach((side, i) => {
+        turn(b[`${side}Arm`], armDown.get(b[`${side}Arm`])!);
+        // the built runner's big head means a raised arm only needs ~120 degrees; lift it higher on this body
+        const r = arms[i].rotation, lift = Math.max(0, Math.abs(r.z) - 1) * 0.55 * Math.sign(r.z);
+        turnE(b[`${side}Arm`], eul2.set(r.x, r.y, r.z + lift));
+        turnE(b[`${side}ForeArm`], elbows[i].rotation);
+        turnE(b[`${side}UpLeg`], legs[i].rotation);
+        turnE(b[`${side}Leg`], knees[i].rotation);
+      });
+    },
+    dispose() { disposed = true; },
+  };
 }

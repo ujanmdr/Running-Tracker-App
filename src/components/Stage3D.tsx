@@ -11,6 +11,7 @@ export function Stage3D(_props: {
   variant?: 'stadium' | 'turntable';
   style?: StyleProp<ViewStyle>;
   fitness?: number;
+  character?: 'built' | 'model';
 }) {
   return null;
 }
