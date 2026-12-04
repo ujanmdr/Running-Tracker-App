@@ -22,6 +22,8 @@ const VILLAGE = require('../../../assets/scene/village-strip.jpg');
 const STRIP = { w: 3390, h: 720, ground: 0.875 };
 /** How fast the village slides past, as a share of the runner's own speed (1 = feet locked to the path). */
 const BG_SPEED = 0.5;
+/** Extra size for the illustrated runner (feet stay on the path). */
+const RUNNER_ZOOM = 1.3;
 /** Height to draw the village at: on Home it fills the scene; in the studio the path sits at 47% height. */
 const stripH = (h: number, studio: boolean) => (studio ? (0.47 * h) / STRIP.ground : h);
 
@@ -227,7 +229,7 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
     const sc = view.scroll;
     if (sheet) {
       // the illustrated runner stands on the village's stone path; the painting fills the height
-      const s = (runnerPx * (studio ? 1.1 : size.w < 520 ? 1.2 : 1.5)) / SHEET.cellH; // screen px per sheet px
+      const s = (runnerPx * (studio ? 1.1 : size.w < 520 ? 1.2 : 1.5) * RUNNER_ZOOM) / SHEET.cellH; // screen px per sheet px
       const imgH = stripH(size.h, studio);
       const tileW = Math.round((STRIP.w * imgH) / STRIP.h);
       const footX = -x0 * k, footY = STRIP.ground * imgH - view.lift * k;
