@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { router } from 'expo-router';
+import { goBack } from '../lib/nav';
 import React, { useState } from 'react';
 import { resolve, type Layers } from '../avatar/catalog';
 import { AvatarEditor } from '../components/AvatarEditor';
@@ -24,7 +24,7 @@ export default function AvatarScreen() {
     setBusy(false);
     if (e) return setError(e.message);
     await qc.invalidateQueries({ queryKey: keys.me });
-    router.back();
+    goBack('/you');
   }
 
   return (
