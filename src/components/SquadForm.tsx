@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import * as ImagePicker from 'expo-image-picker';
-import { router } from 'expo-router';
+import { goBack } from '../lib/nav';
 import React, { useState } from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
 import { DEFAULT_BADGE, badgeFrom, type BadgeSpec } from '../badge/catalog';
@@ -57,7 +57,7 @@ export function SquadForm({ existing }: { existing?: Squad }) {
         await rpc('set_squad_logo', { p_squad: squad.id, p_path: null });
       }
       await qc.invalidateQueries();
-      router.back();
+      goBack('/squad');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
