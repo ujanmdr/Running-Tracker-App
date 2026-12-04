@@ -1386,3 +1386,52 @@ function buildRunner(p: Props) {
     },
   };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Headshots: a still 3D portrait of a runner's head, for lists and profile bubbles where a live
+// WebGL canvas per row would be too heavy. One shared offscreen renderer, results cached by look.
+
+let shotRenderer: THREE.WebGLRenderer | null = null;
+const shotCache = new Map<string, string>();
+
+export function renderHeadshot(p: Omit<Props, 'mood' | 'variant' | 'style'>, px = 192): string | null {
+  const key = JSON.stringify([p.layers, p.kit, p.kitTrim, Math.round((p.fitness ?? 0) * 20) / 20, px]);
+  const hit = shotCache.get(key);
+  if (hit) return hit;
+  try {
+    if (!shotRenderer) {
+      shotRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+      shotRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+      shotRenderer.toneMappingExposure = 1.05;
+      shotRenderer.outputColorSpace = THREE.SRGBColorSpace;
+      shotRenderer.setPixelRatio(1);
+    }
+    shotRenderer.setSize(px, px, false);
+    const scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0x9bb0ff, 0x3a2420, 1.2));
+    const keyLight = new THREE.DirectionalLight(0xffd9b0, 2.3);
+    keyLight.position.set(2.5, 4, 5);
+    const fill = new THREE.DirectionalLight(0xfff0e0, 1.2);
+    fill.position.set(-2, 2.5, 6);
+    const rim = new THREE.DirectionalLight(0xff9a5a, 1.4);
+    rim.position.set(-4, 3, -4);
+    scene.add(keyLight, fill, rim);
+    const runner = buildRunner({ ...p, mood: 'neutral' });
+    scene.add(runner.root);
+    const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
+    camera.position.set(0.55, 2.12, 3.15);
+    camera.lookAt(0, 2.02, 0);
+    shotRenderer.render(scene, camera);
+    const url = shotRenderer.domElement.toDataURL('image/png');
+    scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+      mats.forEach((x) => { (x as THREE.MeshStandardMaterial).map?.dispose(); x.dispose(); });
+    });
+    shotCache.set(key, url);
+    return url;
+  } catch {
+    return null;
+  }
+}

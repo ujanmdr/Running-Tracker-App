@@ -3,11 +3,13 @@ import { router } from 'expo-router';
 import React from 'react';
 import { Alert, Switch, Text, View } from 'react-native';
 import { levelProgress } from '../../avatar/catalog';
-import { Avatar } from '../../components/Avatar';
+import * as ImagePicker from 'expo-image-picker';
+import { ProfileAvatar } from '../../components/ProfileAvatar';
+import { base64ToArrayBuffer } from '../../components/SquadForm';
 import { FitnessCard } from '../../components/FitnessCard';
 import { RunRow } from '../../components/RunRow';
 import { Body, Button, Card, Chip, Empty, H1, H2, Label, Row, Screen } from '../../components/ui';
-import { keys, useFitness, useMe, useMyRuns, useMySquad, useRegions } from '../../lib/api';
+import { keys, profilePhoto, useFitness, useMe, useMyRuns, useMySquad, useRegions } from '../../lib/api';
 import { isDemo } from '../../lib/config';
 import { MAX_REST_DAYS, WEEKDAYS } from '../../lib/fitness';
 import { rpc, supabase } from '../../lib/supabase';
@@ -49,6 +51,26 @@ export default function You() {
     await qc.invalidateQueries();
   }
 
+  async function pickPhoto() {
+    if (!p) return;
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.6, base64: true,
+    });
+    const img = res.canceled ? null : res.assets[0];
+    if (!img?.base64) return;
+    const mime = img.mimeType ?? 'image/jpeg';
+    const path = `${p.id}/photo-${Date.now()}.${mime.includes('png') ? 'png' : 'jpg'}`;
+    const { error } = await supabase.storage.from('profile-photos').upload(path, base64ToArrayBuffer(img.base64), { contentType: mime, upsert: true });
+    if (error) { Alert.alert('Upload failed', error.message); return; }
+    await rpc('set_profile_photo', { p_path: path });
+    await qc.invalidateQueries();
+  }
+
+  async function removePhoto() {
+    await rpc('set_profile_photo', { p_path: null });
+    await qc.invalidateQueries();
+  }
+
   function toggleRestDay(d: number) {
     const cur = fitness.data?.rest_days ?? [];
     const next = cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d];
@@ -85,13 +107,17 @@ export default function You() {
   return (
     <Screen>
       <Row style={{ gap: 12 }}>
-        <Avatar layers={a?.layers} size={96} kit={squad.data?.squad.primary_color} kitTrim={squad.data?.squad.secondary_color}
-          fitness={fitness.data?.fitness ?? 0} />
+        <ProfileAvatar size={96} photoUrl={profilePhoto(p)} layers={a?.layers} kit={squad.data?.squad.primary_color}
+          kitTrim={squad.data?.squad.secondary_color} fitness={fitness.data?.fitness ?? 0} />
         <View style={{ flex: 1, gap: 4 }}>
           <H1 style={{ fontSize: 26 }}>{p?.display_name ?? p?.handle}</H1>
           <Body muted>@{p?.handle} · Level {prog.level} · {a?.xp ?? 0} XP</Body>
           <Body muted>Home: {regions.data ? `${regions.data.city}, ${regions.data.country}` : '–'}</Body>
           <Button title="Edit runner" variant="secondary" onPress={() => router.push('/avatar')} />
+          <Row>
+            <Button title={p?.photo_path ? 'Change photo' : 'Add photo'} variant="ghost" onPress={pickPhoto} />
+            {p?.photo_path ? <Button title="Remove photo" variant="ghost" onPress={removePhoto} /> : null}
+          </Row>
         </View>
       </Row>
 

@@ -10,6 +10,7 @@ export type Profile = {
   id: string; handle: string | null; display_name: string | null; home_city_id: number | null;
   birth_year: number | null; units: 'km' | 'mi'; share_routes_with_squad: boolean; trust_score: number;
   is_admin: boolean; onboarded: boolean;
+  photo_path?: string | null; provider_photo_url?: string | null;
 };
 export type AvatarRow = { user_id: string; layers: Layers; xp: number; level: number };
 export type Squad = {
@@ -42,7 +43,7 @@ export type BoardRow = { rank: number; id: string; name: string; sub: string | n
   badge: Record<string, unknown> | null; primary_color: string | null; secondary_color: string | null; is_me: boolean };
 export type Week = { week_start: string; km: number; points: number; bonus: number; run_days: number; consistency_days: number; xp: number; level: number };
 export type Member = { user_id: string; handle: string; display_name: string; km: number; points: number; bonus: number; run_days: number; counts: boolean; layers: Layers | null;
-  fitness?: number | null; paused?: boolean };
+  fitness?: number | null; paused?: boolean; photo_path?: string | null; provider_photo_url?: string | null };
 
 // ---------- auth ----------
 export function useSession() {
@@ -169,6 +170,12 @@ export function useLeaderboard(scope: 'city' | 'province' | 'country', region: n
 export function useRefreshAll() {
   const qc = useQueryClient();
   return () => qc.invalidateQueries();
+}
+
+/** A runner's picture: their uploaded photo, else their Google photo, else null (show the 3D headshot). */
+export function profilePhoto(p: { photo_path?: string | null; provider_photo_url?: string | null } | null | undefined): string | null {
+  if (p?.photo_path) return supabase.storage.from('profile-photos').getPublicUrl(p.photo_path).data.publicUrl || null;
+  return p?.provider_photo_url ?? null;
 }
 
 /** Custom logos show to the squad straight away, and to everyone else once approved. */

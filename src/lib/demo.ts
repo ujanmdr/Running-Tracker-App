@@ -332,7 +332,8 @@ function squadBreakdown(squadId: string) {
       const w = myWeek();
       return { user_id: ME, handle: me().handle, display_name: me().display_name, km: w.km, points: w.points,
         bonus: w.bonus, run_days: w.run_days, counts: true, layers: myAvatar().layers,
-        fitness: fitnessState().fitness, paused: !!myFitness().pause };
+        fitness: fitnessState().fitness, paused: !!myFitness().pause,
+        photo_path: me().photo_path ?? null, provider_photo_url: null };
     }
     const w = mateWeek(m.user_id);
     if (!m.layers) { m.layers = randomLayers(4); save(); }
@@ -432,6 +433,7 @@ const RPC: Record<string, (a: Row) => unknown> = {
     (db.fitness_pauses ??= []).push({ starts_on: today, ends_on: ymd(Date.now() + (a.p_days - 1) * DAY) });
     return null;
   },
+  set_profile_photo: (a) => { me().photo_path = a.p_path ?? null; return null; },
   end_fitness_pause: () => { endPause(ymd(Date.now())); return null; },
   // demo only: pretend `p_days` days pass with no runs, so you can watch your runner get out of shape
   demo_skip_days: (a) => {

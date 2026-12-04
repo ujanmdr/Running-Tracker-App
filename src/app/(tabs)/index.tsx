@@ -11,7 +11,7 @@ import { HomeHero } from '../../components/HomeHero';
 import { MatchCard } from '../../components/MatchCard';
 import { RunRow } from '../../components/RunRow';
 import { Body, Card, H2, Row, Tile, pageTag } from '../../components/ui';
-import { useDivision, useFitness, useMatch, useMe, useMyRuns, useMySquad, useRefreshAll, useWeek } from '../../lib/api';
+import { profilePhoto, useDivision, useFitness, useMatch, useMe, useMyRuns, useMySquad, useRefreshAll, useWeek } from '../../lib/api';
 import { distance, duration, pace } from '../../lib/format';
 import { colors, font } from '../../lib/theme';
 import { pendingRuns } from '../../tracking/queue';
@@ -81,6 +81,7 @@ export default function Home() {
             chip={`${w?.run_days ?? 0} of ${w?.consistency_days ?? 3} run days this week`}
             layers={a?.layers} kit={squad.data?.squad.primary_color} kitTrim={squad.data?.squad.secondary_color}
             mood={mood} alerts={missions.length - missionsDone} fitness={fitness.data?.fitness ?? 0}
+            photoUrl={profilePhoto(p)}
           />
 
           <View style={{ paddingHorizontal: 20, gap: 16, marginTop: -26 }}>

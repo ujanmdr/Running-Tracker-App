@@ -11,13 +11,14 @@ import type { Layers } from '../avatar/catalog';
 import { colors, font } from '../lib/theme';
 import { Avatar, type Mood } from './Avatar';
 import { Glyph } from './glyphs';
+import { ProfileAvatar } from './ProfileAvatar';
 import { Stage3D } from './Stage3D';
 
 const web = Platform.OS === 'web';
 
-export function HomeHero({ firstName, level, xp, chip, layers, kit, kitTrim, mood, alerts, fitness = 0 }: {
+export function HomeHero({ firstName, level, xp, chip, layers, kit, kitTrim, mood, alerts, fitness = 0, photoUrl }: {
   firstName: string; level: number; xp: number; chip: string; layers?: Layers | null; kit?: string; kitTrim?: string; mood: Mood; alerts: number;
-  fitness?: number;
+  fitness?: number; photoUrl?: string | null;
 }) {
   return (
     <View style={s.wrap}>
@@ -36,8 +37,8 @@ export function HomeHero({ firstName, level, xp, chip, layers, kit, kitTrim, moo
             <Glyph name="bell" size={19} />
             {alerts > 0 ? <View style={s.dot} /> : null}
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Your runner" onPress={() => router.navigate('/you')} style={[s.round, { overflow: 'hidden' }]}>
-            <View style={{ marginTop: 22 }}><Avatar layers={layers} size={44} kit={kit} kitTrim={kitTrim} fitness={fitness} /></View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Your profile" onPress={() => router.navigate('/you')} style={[s.round, { overflow: 'hidden' }]}>
+            <ProfileAvatar photoUrl={photoUrl} layers={layers} size={44} kit={kit} kitTrim={kitTrim} fitness={fitness} />
           </Pressable>
         </View>
       </View>
