@@ -6,12 +6,12 @@ import { Avatar } from './Avatar';
 import { Stage3D } from './Stage3D';
 import { Chip, Label, Row } from './ui';
 
-const SLOTS: Slot[] = ['skin', 'hair', 'hairColor', 'eyes', 'headwear', 'eyewear', 'shoes', 'kit'];
+const SLOTS: Slot[] = ['body', 'skin', 'hair', 'hairColor', 'eyes', 'headwear', 'eyewear', 'shoes', 'kit'];
 
 export function AvatarEditor({ layers, onChange, level = 1, kit, kitTrim }: {
   layers: Layers; onChange: (l: Layers) => void; level?: number; kit?: string; kitTrim?: string;
 }) {
-  const [slot, setSlot] = React.useState<Slot>('skin');
+  const [slot, setSlot] = React.useState<Slot>('body');
   const L = resolve(layers);
   const options = ITEMS.filter((i) => i.slot === slot);
   return (

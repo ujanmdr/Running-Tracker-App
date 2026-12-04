@@ -1522,8 +1522,47 @@ function roundTrunk(geo: THREE.BufferGeometry, heft: number) {
   geo.computeBoundingSphere();
 }
 
+/** Sculpt the male base into a female build: bust, narrower waist, wider hips (bind-pose vertices, model units). */
+function feminize(geo: THREE.BufferGeometry) {
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const g = (v: number, c: number, s: number) => Math.exp(-Math.pow((v - c) / s, 2));
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i), z = pos.getZ(i);
+    const y = pos.getY(i);
+    if (Math.abs(x) > 0.3 || y < 0.6 || y > 1.5) continue;
+    const trunk = 1 - smoothstep(0.17, 0.3, Math.abs(x)) * smoothstep(1.3, 1.42, y); // leave the T-pose arms alone
+    const waist = g(y, 1.08, 0.12), hips = g(y, 0.84, 0.11) * smoothstep(0.64, 0.78, y);
+    x *= 1 + trunk * (0.22 * hips - 0.2 * waist);
+    z *= 1 + trunk * (0.1 * hips - 0.08 * waist);
+    // bust: two soft rounds on the chest, pushed forward
+    if (z > -0.02) {
+      const front = smoothstep(-0.02, 0.1, z);
+      const b = g(Math.abs(x), 0.075, 0.06) * g(y, 1.25, 0.07) * front * trunk;
+      z += 0.075 * b;
+      x += Math.sign(x) * 0.006 * b;
+    }
+    pos.setX(i, x);
+    pos.setZ(i, z);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+}
+
+/** Thinner, more arched brows on the pack's face pieces (brows are the strokes above the eyes). */
+function softenBrows(geo: THREE.BufferGeometry) {
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i);
+    if (y < 1.684) continue;
+    const mid = 1.7 + 0.008 * (1 - Math.pow((Math.abs(x) - 0.045) / 0.03, 2)); // arch peaks over the eye
+    pos.setY(i, mid + (y - 1.7) * 0.5);
+  }
+  pos.needsUpdate = true;
+}
+
 /** Hairstyles and headwear the pack doesn't include, built in model space around the head. */
-function headExtras(L: Required<Layers>, hairHex: string, kitHex: string, trimHex: string) {
+function headExtras(L: Required<Layers>, hairHex: string, kitHex: string, trimHex: string, female: boolean) {
   const hairMat = mat(hairHex, { roughness: 0.75 });
   const kitMat = mat(kitHex, { roughness: 0.6 });
   const trimMat = mat(trimHex, { roughness: 0.55 });
@@ -1578,6 +1617,18 @@ function headExtras(L: Required<Layers>, hairHex: string, kitHex: string, trimHe
     curtain.scale.z = 1.05;
   }
 
+  // lashes: two little flicks at the outer top corner of each eye
+  if (female && L.eyes !== 'eyes_happy') {
+    const lashMat = mat(0x1e1824, { roughness: 0.4 });
+    for (const sx of [-1, 1]) {
+      for (const k of [0, 1]) {
+        const l = at(new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.004, 0.004), lashMat), sx * (0.05 + k * 0.004), 1.674 + k * 0.006, 0.121 - k * 0.003);
+        l.rotation.z = sx * (0.5 + k * 0.35);
+        l.rotation.y = -sx * 0.4;
+      }
+    }
+  }
+
   // headwear
   if (L.headwear === 'hw_headband' || L.headwear === 'hw_visor') {
     const band = at(new THREE.Mesh(new THREE.TorusGeometry(1, 0.13, 8, 40), L.headwear === 'hw_visor' ? kitMat : trimMat), HC.x, 1.765, HC.z);
@@ -1607,6 +1658,7 @@ function headExtras(L: Required<Layers>, hairHex: string, kitHex: string, trimHe
 function buildModelRunner(p: Props) {
   const L = resolve(p.layers);
   const heft = heftOf(p);
+  const female = L.body === 'body_f';
   const kitC = p.kit ?? item(L.kit, 'kit').value!;
   const trimC = p.kitTrim ?? '#F4EFE6';
   const hairC = item(L.hairColor, 'hairColor').value!;
@@ -1645,7 +1697,7 @@ function buildModelRunner(p: Props) {
   const rest = new Map<Bone, { q: THREE.Quaternion; p: THREE.Vector3; s: THREE.Vector3 }>();
   const armDown = new Map<Bone, THREE.Quaternion>(); // model-space turn from the T-pose to arms hanging down
   const model = new THREE.Group();
-  model.scale.setScalar(MODEL_SCALE);
+  model.scale.setScalar(MODEL_SCALE * (female ? 0.97 : 1));
   root.add(model);
   let disposed = false;
 
@@ -1662,7 +1714,12 @@ function buildModelRunner(p: Props) {
         m.castShadow = true;
         m.receiveShadow = true;
         m.frustumCulled = false; // bones move it outside its bind-pose bounds
-        if (heft > 0 && ROUNDED.has(piece.name)) { m.geometry = m.geometry.clone(); roundTrunk(m.geometry, heft); }
+        if ((female || heft > 0) && ROUNDED.has(piece.name)) {
+          m.geometry = m.geometry.clone();
+          if (female) feminize(m.geometry);
+          if (heft > 0) roundTrunk(m.geometry, heft);
+        }
+        if (female && piece.name.startsWith('Male_emotion')) { m.geometry = m.geometry.clone(); softenBrows(m.geometry); }
         const mats = (Array.isArray(m.material) ? m.material : [m.material]).map((mt) => {
           const c = (mt as THREE.MeshStandardMaterial).clone();
           if (flat[piece.name] && c.name !== 'Glass') { c.map = null; c.color.set(flat[piece.name]); c.roughness = piece.name === 'Body_010' ? 0.5 : 0.75; }
@@ -1684,9 +1741,11 @@ function buildModelRunner(p: Props) {
     scene.traverse((o) => { if ((o as THREE.Bone).isBone) b[o.name] = o; });
     model.add(scene);
     // hairstyles / headwear the pack lacks ride on the head bone
-    for (const e of headExtras(L, hairC, kitC, trimC)) { model.add(e); }
+    for (const e of headExtras(L, hairC, kitC, trimC, female)) { model.add(e); }
     model.updateMatrixWorld(true);
     for (const e of [...model.children]) if (e !== scene) b.Head.attach(e);
+    // narrower shoulders: the upper arms sit closer in (moving the bones pulls the skin with them)
+    if (female) for (const side of ['Left', 'Right']) { b[`${side}Arm`].position.multiplyScalar(0.8); b[`${side}Arm`].updateMatrixWorld(true); }
     for (const o of Object.values(b)) rest.set(o, { q: o.quaternion.clone(), p: o.position.clone(), s: o.scale.clone() });
     // arms: shortest turn from where each upper arm points in the T-pose to straight down
     const inv = model.getWorldQuaternion(new THREE.Quaternion()).invert();
@@ -1727,6 +1786,12 @@ function buildModelRunner(p: Props) {
       if (!bones) return;
       const b = bones;
       for (const [o, r] of rest) { o.quaternion.copy(r.q); o.position.copy(r.p); o.scale.copy(r.s); }
+      if (female) {
+        // slimmer neck and arms
+        across(b.Neck, 0.88);
+        across(b.Head, 1 / 0.88);
+        for (const side of ['Left', 'Right']) { across(b[`${side}Arm`], 0.88); across(b[`${side}ForeArm`], 0.95 / 0.88); across(b[`${side}Hand`], 0.92 / 0.95); }
+      }
       if (heft > 0) {
         across(b.Hips, hipW);
         across(b.Spine, 1 / hipW);
