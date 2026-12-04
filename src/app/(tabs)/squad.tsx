@@ -6,7 +6,7 @@ import { Alert, Share, Text, View } from 'react-native';
 import { RankMedal } from '../../components/game';
 import { FitnessTag } from '../../components/FitnessCard';
 import { ProfileAvatar } from '../../components/ProfileAvatar';
-import { Badge } from '../../components/Badge';
+import { Badge3D } from '../../components/Badge3D';
 import { MatchCard } from '../../components/MatchCard';
 import { Body, Button, Card, Empty, H1, H2, Label, Loading, Row, Screen } from '../../components/ui';
 import { profilePhoto, squadLogo, useMatch, useMe, useMySquad, useSquadMembers } from '../../lib/api';
@@ -57,7 +57,7 @@ export default function SquadTab() {
   return (
     <Screen>
       <Row style={{ gap: 14 }}>
-        <Badge badge={squad.badge} primary={squad.primary_color} secondary={squad.secondary_color} size={84} logoUrl={squadLogo(squad, true)} />
+        <Badge3D badge={squad.badge} primary={squad.primary_color} secondary={squad.secondary_color} size={84} logoUrl={squadLogo(squad, true)} />
         <View style={{ flex: 1 }}>
           <H1 style={{ fontSize: 28 }}>{squad.name}</H1>
           <Body muted>{count} runner{count === 1 ? '' : 's'}{q.data?.isCaptain ? ' · you are captain' : ''}</Body>
