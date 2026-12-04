@@ -45,8 +45,7 @@ export default function Home() {
   const okRuns = (runs.data ?? []).filter((r) => r.status !== 'rejected');
   const latest = okRuns[0];
   const ranToday = okRuns.some((r) => new Date(r.started_at).toDateString() === new Date().toDateString());
-  const lead = match.data && match.data.state === 'match' && match.data.away
-    ? (match.data.home.id === myId ? match.data.home.score - match.data.away.score : match.data.away.score - match.data.home.score) : null;
+  const target = match.data && match.data.state === 'target' ? match.data : null;
 
   // which days this week (Mon..Sun) have a run
   const monday = new Date(); monday.setHours(0, 0, 0, 0); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
@@ -65,7 +64,8 @@ export default function Home() {
     { icon: 'boot' as const, title: 'Get a run in today', progress: ranToday ? 1 : 0, goal: 1, reward: 50 },
     { icon: 'flame' as const, title: 'Run on 3 days this week', progress: w?.run_days ?? 0, goal: 3, reward: 120 },
     { icon: 'map' as const, title: 'Cover 50 km this week', progress: Math.round((w?.km ?? 0) * 10) / 10, goal: 50, reward: 250, unit: ' km' },
-    ...(lead !== null ? [{ icon: 'swords' as const, title: 'Lead your weekly match', progress: lead > 0 ? 1 : 0, goal: 1, reward: 150 }] : []),
+    ...(target ? [{ icon: 'swords' as const, title: `Squad covers ${Math.round(target.target_km)} km`, progress: Math.round(target.km * 10) / 10,
+      goal: Math.round(target.target_km), reward: 150, unit: ' km' }] : []),
   ];
   const missionsDone = missions.filter((m) => m.progress >= m.goal).length;
 
