@@ -31,7 +31,7 @@ export type Match =
   | { state: 'match' | 'bye'; fixture_id: number; week_no: number; is_final: boolean; division: string; division_id: number;
       season: number; week_start: string; home: SquadSide; away: SquadSide | null };
 export type DivisionInfo = {
-  division: { id: number; name: string; tier: number };
+  division: { id: number; name: string; tier: number; tier_count?: number };
   season: { number: number; starts_on: string; ends_on: string; status: string };
   table: { squad_id: string; name: string; badge: Record<string, unknown>; primary_color: string; secondary_color: string;
            played: number; won: number; drawn: number; lost: number; pts: number; points_for: number; points_against: number; final_pos: number | null }[];
@@ -40,7 +40,10 @@ export type DivisionInfo = {
 } | null;
 export type Regions = { city_id: number; city: string; province_id: number; province: string; country_id: number; country: string } | null;
 export type BoardRow = { rank: number; id: string; name: string; sub: string | null; km: number; points: number;
-  badge: Record<string, unknown> | null; primary_color: string | null; secondary_color: string | null; is_me: boolean };
+  badge: Record<string, unknown> | null; primary_color: string | null; secondary_color: string | null; is_me: boolean;
+  // faces (0009): runners' photo and character, squads' custom logo
+  layers?: Layers | null; photo_path?: string | null; provider_photo_url?: string | null;
+  logo_path?: string | null; logo_status?: string | null };
 export type Week = { week_start: string; km: number; points: number; bonus: number; run_days: number; consistency_days: number; xp: number; level: number };
 export type Member = { user_id: string; handle: string; display_name: string; km: number; points: number; bonus: number; run_days: number; counts: boolean; layers: Layers | null;
   fitness?: number | null; paused?: boolean; photo_path?: string | null; provider_photo_url?: string | null };

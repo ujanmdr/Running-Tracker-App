@@ -235,7 +235,7 @@ function division() {
       ...stats[id], final_pos: null } as Row;
   }).sort((x, y) => y.pts - x.pts || (y.points_for - y.points_against) - (x.points_for - x.points_against));
   return {
-    division: { id: 1, name: 'Kathmandu Premier', tier: 1 },
+    division: { id: 1, name: 'Division 3', tier: 3, tier_count: 5 },
     season: { number: 1, starts_on: ymd(seasonStart), ends_on: ymd(seasonStart.getTime() + 5 * 7 * DAY - DAY), status: 'active' },
     table, fixtures,
   };
@@ -277,20 +277,24 @@ function leaderboard(args: Row) {
   }
   const rows: Row[] = db.others.map((o, i) => {
     const km = +((38 - i * 2.1) * pmult * (scope === 'city' ? 1 : 0.9 + mult * 0.15)).toFixed(1);
-    return { id: o.id, name: o.handle, sub: o.squad.name, km, points: Math.floor(km * 10),
+    if (!o.layers) { o.layers = randomLayers(3 + (i % 3)); save(); }
+    return { id: o.id, name: o.handle, sub: o.squad.name, km, points: Math.floor(km * 10), layers: o.layers,
       badge: o.squad.badge, primary_color: o.squad.primary_color, secondary_color: o.squad.secondary_color, is_me: false };
   });
   db.squad_members.filter((m) => m.user_id !== ME && !m.left_at && m.squad_id === 'squad-1').forEach((m) => {
     const km = +(mateWeek(m.user_id).km * pmult).toFixed(1);
     const s = squadById('squad-1');
-    rows.push({ id: m.user_id, name: m.handle, sub: s.name, km, points: Math.floor(km * 10), badge: s.badge,
+    if (!m.layers) { m.layers = randomLayers(4); save(); }
+    rows.push({ id: m.user_id, name: m.handle, sub: s.name, km, points: Math.floor(km * 10), badge: s.badge, layers: m.layers,
       primary_color: s.primary_color, secondary_color: s.secondary_color, is_me: false });
   });
   const s = mySquad();
   rows.push({ id: ME, name: me().handle, sub: s?.name ?? null, km: +myKm.toFixed(1),
+    layers: myAvatar().layers, photo_path: me().photo_path ?? null,
     points: period === 'week' ? w.points : Math.floor(myKm * 10), badge: s?.badge ?? null,
     primary_color: s?.primary_color ?? null, secondary_color: s?.secondary_color ?? null, is_me: true });
-  return rows.sort((a, b) => b.points - a.points).map((r, i) => ({ rank: i + 1, ...r }));
+  // runners are ranked by distance, like the real board
+  return rows.sort((a, b) => b.km - a.km).map((r, i) => ({ rank: i + 1, ...r }));
 }
 
 // ---------- fitness ----------
