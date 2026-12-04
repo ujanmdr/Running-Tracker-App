@@ -1,11 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { goBack } from '../lib/nav';
 import React, { useState } from 'react';
+import { View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { resolve, type Layers } from '../avatar/catalog';
 import { AvatarEditor } from '../components/AvatarEditor';
-import { Button, ErrorText, Loading, Screen } from '../components/ui';
+import { Button, ErrorText, Loading } from '../components/ui';
 import { keys, useMe, useMySquad } from '../lib/api';
 import { supabase } from '../lib/supabase';
+import { colors } from '../lib/theme';
 
 export default function AvatarScreen() {
   const me = useMe();
@@ -28,11 +31,24 @@ export default function AvatarScreen() {
   }
 
   return (
-    <Screen>
-      <AvatarEditor layers={current} onChange={setLayers} level={me.data.avatar.level}
-        kit={squad.data?.squad.primary_color} kitTrim={squad.data?.squad.secondary_color} />
-      <ErrorText error={error} />
-      <Button title="Save" onPress={save} loading={busy} />
-    </Screen>
+    <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['bottom']}>
+      <AvatarEditor
+        studio
+        layers={current}
+        onChange={setLayers}
+        level={me.data.avatar.level}
+        kit={squad.data?.squad.primary_color}
+        kitTrim={squad.data?.squad.secondary_color}
+        footer={
+          <>
+            <ErrorText error={error} />
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <Button title="Reset" variant="secondary" onPress={() => setLayers(null)} disabled={!layers || busy} style={{ flex: 1 }} />
+              <Button title="Save runner" onPress={save} loading={busy} style={{ flex: 2 }} />
+            </View>
+          </>
+        }
+      />
+    </SafeAreaView>
   );
 }

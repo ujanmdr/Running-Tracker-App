@@ -23,7 +23,7 @@ type Props = {
   kit?: string;
   kitTrim?: string;
   mood: Mood;
-  variant?: 'stadium' | 'turntable';
+  variant?: 'stadium' | 'turntable' | 'studio';
   style?: StyleProp<ViewStyle>;
   fitness?: number;
 };
@@ -53,7 +53,8 @@ export function Stage3D(props: Props) {
 
 function mount(el: HTMLDivElement, p: Props) {
   const isTurntable = p.variant === 'turntable';
-  const centerZ = isTurntable ? 0 : TRACK_R;
+  const isStudio = p.variant === 'studio'; // full-screen character creator: pedestal, no idle lap
+  const centerZ = isTurntable || isStudio ? 0 : TRACK_R;
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -67,17 +68,17 @@ function mount(el: HTMLDivElement, p: Props) {
   el.appendChild(canvas);
 
   const scene = new THREE.Scene();
-  if (isTurntable) {
-    scene.background = new THREE.Color(0x1a1426);
+  if (isTurntable || isStudio) {
+    scene.background = new THREE.Color(isStudio ? 0x161121 : 0x1a1426);
   } else {
     scene.background = skyTexture();
     scene.fog = new THREE.Fog(0x2a2440, 60, 190);
   }
 
-  const camera = new THREE.PerspectiveCamera(isTurntable ? 40 : 44, 1, 0.1, 400);
+  const camera = new THREE.PerspectiveCamera(isTurntable ? 40 : isStudio ? 36 : 44, 1, 0.1, 400);
 
   // ---- lights: dusk key light (casts the shadow), cool sky fill, warm/cool rim lights
-  scene.add(new THREE.HemisphereLight(0x9bb0ff, 0x3a2420, isTurntable ? 1.15 : 0.9));
+  scene.add(new THREE.HemisphereLight(0x9bb0ff, 0x3a2420, isTurntable || isStudio ? 1.15 : 0.9));
   const key = new THREE.DirectionalLight(0xffd9b0, 2.4);
   key.position.set(3.5, 5.5, centerZ + 6);
   key.target.position.set(0, 0.8, centerZ);
@@ -103,7 +104,7 @@ function mount(el: HTMLDivElement, p: Props) {
   fill.target.position.set(0, 1.8, centerZ);
   scene.add(fill, fill.target);
 
-  const world = isTurntable ? buildPedestal() : buildStadium();
+  const world = isTurntable || isStudio ? buildPedestal(isStudio) : buildStadium();
   scene.add(world.group);
 
   const runner = buildRunner(p);
@@ -111,10 +112,11 @@ function mount(el: HTMLDivElement, p: Props) {
   scene.add(runner.root);
 
   // ---- camera rig: slow drift plus drag to turn, tap to react, double-click to reset
-  const defaultYaw = isTurntable ? 0.25 : 0.35;
-  let yaw = defaultYaw, yawTarget = defaultYaw, dragging = false, lastX = 0, downX = 0, moved = false;
+  const defaultYaw = isTurntable ? 0.25 : isStudio ? 0.2 : 0.35;
+  let yaw = defaultYaw, yawTarget = defaultYaw, dragging = false, lastX = 0, downX = 0, moved = false, lastTouch = 0;
   const onDown = (e: PointerEvent) => {
     dragging = true;
+    lastTouch = performance.now();
     moved = false;
     lastX = e.clientX;
     downX = e.clientX;
@@ -124,11 +126,12 @@ function mount(el: HTMLDivElement, p: Props) {
     if (!dragging) return;
     if (Math.abs(e.clientX - downX) > 6) moved = true;
     const next = yawTarget - (e.clientX - lastX) * 0.008;
-    yawTarget = isTurntable ? next : Math.max(-1.2, Math.min(1.2, next));
+    yawTarget = isTurntable || isStudio ? next : Math.max(-1.2, Math.min(1.2, next));
     lastX = e.clientX;
   };
   const onUp = () => {
     if (dragging && !moved) runner.triggerReact();
+    if (dragging) lastTouch = performance.now();
     dragging = false;
     canvas.style.cursor = 'grab';
   };
@@ -142,9 +145,12 @@ function mount(el: HTMLDivElement, p: Props) {
     const w = el.clientWidth || 1, h = el.clientHeight || 1;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    if (!isTurntable) {
+    if (!isTurntable && !isStudio) {
       // shift the frame so the runner sits right of centre, leaving room for the greeting
       camera.setViewOffset(w, h, -w * 0.2, h * 0.02, w, h);
+    } else if (isStudio) {
+      // lift the runner into the top part of the screen, above the customisation dock
+      camera.setViewOffset(w, h, 0, h * 0.2, w, h);
     } else {
       camera.clearViewOffset();
     }
@@ -243,11 +249,12 @@ function mount(el: HTMLDivElement, p: Props) {
   let raf = 0;
   const frame = () => {
     const t = (performance.now() - t0) / 1000;
-    if (!isTurntable) idleLoop(t);
+    if (!isTurntable && !isStudio) idleLoop(t);
+    if (isStudio && !dragging && performance.now() - lastTouch > 4000) yawTarget += 0.0025; // slow showcase spin
     yaw += (yawTarget - yaw) * 0.08;
-    const d = isTurntable ? 4.5 : 6.1; // home camera sits a little closer to the runner
-    const camY = isTurntable ? 1.85 : 2.5;
-    const lookY = isTurntable ? 1.2 : 1.6;
+    const d = isTurntable ? 4.5 : isStudio ? 6.4 : 6.1; // home camera sits a little closer to the runner
+    const camY = isTurntable ? 1.85 : isStudio ? 2.1 : 2.5;
+    const lookY = isTurntable ? 1.2 : isStudio ? 1.3 : 1.6;
     camera.position.set(Math.sin(yaw) * d, camY, centerZ + Math.cos(yaw) * d);
     camera.lookAt(0, lookY, centerZ);
     runner.animate(t);
@@ -321,6 +328,17 @@ function skyTexture() {
     g.addColorStop(0.8, '#D8784A');
     g.addColorStop(1, '#2A1E22');
     c.fillStyle = g; c.fillRect(0, 0, 4, 512);
+  });
+}
+
+/** Violet spotlight pool on the studio floor. */
+function spotTexture() {
+  return canvasTex(256, 256, (c) => {
+    const g = c.createRadialGradient(128, 128, 0, 128, 128, 128);
+    g.addColorStop(0, 'rgba(167,150,255,0.35)');
+    g.addColorStop(0.45, 'rgba(120,90,220,0.12)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g; c.fillRect(0, 0, 256, 256);
   });
 }
 
@@ -409,8 +427,17 @@ function stippleTexture(baseHex: string) {
 // ---------------------------------------------------------------------------------------------
 // pedestal (turntable) & stadium
 
-function buildPedestal() {
+function buildPedestal(studio = false) {
   const group = new THREE.Group();
+  if (studio) {
+    // soft spotlight pool and a glowing lime rim, like a game's character select
+    const glowRing = mesh(new THREE.RingGeometry(1.84, 1.92, 96), new THREE.MeshBasicMaterial({ color: 0xc6f36b, transparent: true, opacity: 0.85 }), 0, 0.005, 0, false);
+    glowRing.rotation.x = -Math.PI / 2;
+    group.add(glowRing);
+    const floor = mesh(new THREE.CircleGeometry(9, 64), new THREE.MeshBasicMaterial({ map: spotTexture(), transparent: true, depthWrite: false }), 0, -0.16, 0, false);
+    floor.rotation.x = -Math.PI / 2;
+    group.add(floor);
+  }
   const base = mesh(new THREE.CylinderGeometry(1.65, 1.8, 0.16, 48), mat(0x1f2430, { roughness: 0.75 }), 0, -0.08, 0, false);
   group.add(base);
   const track = mesh(new THREE.CylinderGeometry(1.52, 1.52, 0.04, 48), mat(0xb9452f, { roughness: 0.85 }), 0, 0.0, 0, false);
@@ -634,6 +661,12 @@ function buildRunner(p: Props) {
   const kit = mat(0xffffff, { map: clothTexture(kitC), roughness: 0.72 });
   const trim = mat(trimC, { roughness: 0.58 });
   const shorts = mat(0xffffff, { map: clothTexture('#2E3440'), roughness: 0.78 });
+  // outfit: top (sleeves) and bottom (legs)
+  const top = L.top, bottom = L.bottom;
+  const longSleeve = top === 'top_long' || top === 'top_hoodie' || top === 'top_jacket';
+  const tights = mat(0xffffff, { map: clothTexture('#1E222B'), roughness: 0.42, metalness: 0.05 });
+  const legMat = bottom === 'bot_tights' ? tights : bottom === 'bot_pants' ? shorts : skin;
+  const legPad = bottom === 'bot_pants' ? 0.022 : bottom === 'bot_tights' ? 0.004 : 0; // cloth sits over the leg
   const shoe = mat(shoeC, { roughness: 0.38 });
   const sole = mat(0xf2efe8, { roughness: 0.65 });
   const ink = mat(0x1e1824, { roughness: 0.3 });
@@ -659,14 +692,20 @@ function buildRunner(p: Props) {
     leg.add(hipBall);
     leg.add(mesh(lathe([[0, 0.02], [0.135, 0], [0.132, -0.09], [0.128, -0.14], [0, -0.15]]), shorts, 0, 0, 0));
     // upper thigh down to knee (y = -0.28)
-    leg.add(mesh(lathe([[0, -0.06], [0.115, -0.08], [0.116, -0.18], [0.104, -0.28], [0, -0.30]]), skin, 0, 0, 0));
+    leg.add(mesh(lathe([[0, -0.06], [0.115 + legPad, -0.08], [0.116 + legPad, -0.18], [0.104 + legPad, -0.28], [0, -0.30]]), legMat, 0, 0, 0));
+    if (bottom === 'bot_pants') leg.add(mesh(new RoundedBoxGeometry(0.024, 0.34, 0.03, 2, 0.01), trim, sx * 0.135, -0.14, 0)); // side stripe
 
     const knee = new THREE.Group();
     knee.position.set(0, -0.28, 0);
-    knee.add(mesh(new THREE.SphereGeometry(0.102, 16, 12), skin, 0, 0, 0));
-    // sculpted calf + sock band
-    knee.add(mesh(lathe([[0, 0.02], [0.102, 0], [0.112, -0.08], [0.098, -0.18], [0.088, -0.24], [0, -0.27]]), skin, 0, 0, 0));
-    knee.add(mesh(lathe([[0.098, -0.12], [0.115, -0.10], [0.116, -0.06], [0.112, -0.03], [0.102, -0.01]]), trim, 0, 0, 0));
+    knee.add(mesh(new THREE.SphereGeometry(0.102 + legPad, 16, 12), legMat, 0, 0, 0));
+    // sculpted calf + sock band (track pants run down to an ankle cuff instead)
+    knee.add(mesh(lathe([[0, 0.02], [0.102 + legPad, 0], [0.112 + legPad, -0.08], [0.098 + legPad, -0.18], [0.088 + legPad * 0.6, -0.24], [0, -0.27]]), legMat, 0, 0, 0));
+    if (bottom === 'bot_pants') {
+      knee.add(mesh(new RoundedBoxGeometry(0.024, 0.2, 0.03, 2, 0.01), trim, sx * 0.125, -0.08, 0));
+      knee.add(mesh(lathe([[0.096, -0.15], [0.112, -0.16], [0.112, -0.2], [0.1, -0.21]]), mat(new THREE.Color('#2E3440').multiplyScalar(0.8)), 0, 0, 0));
+    } else {
+      knee.add(mesh(lathe([[0.098, -0.12], [0.115, -0.10], [0.116, -0.06], [0.112, -0.03], [0.102, -0.01]]), trim, 0, 0, 0));
+    }
     // ankle collar + shoe upper, midsole stripe, sole, heel tab, and laces
     const ankleCollar = mesh(new THREE.TorusGeometry(0.092, 0.03, 10, 22), shoe, sx * 0.01, -0.225, 0.01);
     ankleCollar.rotation.x = Math.PI / 2;
@@ -707,16 +746,32 @@ function buildRunner(p: Props) {
     return 0;
   };
   const band = (y: number, out: number) => [torsoR(y) + out, y] as [number, number];
-  body.add(mesh(lathe([band(0.46, 0.001), band(0.48, 0.012), band(0.52, 0.015), band(0.56, 0.014), band(0.58, 0.001)], SQ), trim, 0, 0, 0));
   const bibZ = (torsoR(0.47) + 0.006) * SQ;
-  body.add(mesh(new RoundedBoxGeometry(0.02, 0.5, 0.02, 2, 0.008), mat(new THREE.Color(kitC).multiplyScalar(0.6)), 0, 0.5, bibZ)); // zip
-  // printed race bib on the chest
-  body.add(mesh(new RoundedBoxGeometry(0.24, 0.17, 0.024, 2, 0.01), mat(0xffffff, { map: bibTexture(kitC, trimC), roughness: 0.7 }), 0, 0.47, bibZ + 0.003, false));
+  if (top === 'top_hoodie') {
+    // hoodie: kangaroo pocket, hood resting on the shoulders, drawstrings
+    const pz = (torsoR(0.26) + 0.008) * SQ;
+    body.add(mesh(new RoundedBoxGeometry(0.4, 0.17, 0.035, 3, 0.015), mat(new THREE.Color(kitC).multiplyScalar(0.85), { roughness: 0.75 }), 0, 0.26, pz));
+    // folded hood lying on the upper back, with a darker lining showing at the top
+    const hood = mesh(new THREE.SphereGeometry(0.2, 20, 14), kit, 0, 0.74, -torsoR(0.74) * SQ - 0.02);
+    hood.scale.set(1.45, 0.85, 0.55);
+    body.add(hood);
+    const lining = mesh(new THREE.SphereGeometry(0.16, 16, 10), mat(new THREE.Color(kitC).multiplyScalar(0.55)), 0, 0.8, -torsoR(0.74) * SQ - 0.02);
+    lining.scale.set(1.4, 0.35, 0.5);
+    body.add(lining);
+    for (const dx of [-0.06, 0.06]) body.add(mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.2, 6), trim, dx, 0.7, bibZ + 0.004));
+  } else {
+    body.add(mesh(lathe([band(0.46, 0.001), band(0.48, 0.012), band(0.52, 0.015), band(0.56, 0.014), band(0.58, 0.001)], SQ), trim, 0, 0, 0));
+    if (top !== 'top_singlet') body.add(mesh(new RoundedBoxGeometry(0.02, 0.5, 0.02, 2, 0.008), mat(new THREE.Color(kitC).multiplyScalar(0.6)), 0, 0.5, bibZ)); // zip
+    // printed race bib on the chest
+    body.add(mesh(new RoundedBoxGeometry(0.24, 0.17, 0.024, 2, 0.01), mat(0xffffff, { map: bibTexture(kitC, trimC), roughness: 0.7 }), 0, 0.47, bibZ + 0.003, false));
+  }
   // smooth neck connecting torso to head
   body.add(mesh(new THREE.CylinderGeometry(0.135, 0.165, 0.2, 20), skin, 0, 0.88, 0));
-  const collar = mesh(new THREE.TorusGeometry(0.16, 0.042, 10, 24), trim, 0, 0.84, 0.01);
+  // track jacket gets a tall stand-up collar
+  const collar = mesh(new THREE.TorusGeometry(0.16, top === 'top_jacket' ? 0.06 : 0.042, 10, 24), top === 'top_jacket' ? kit : trim, 0, top === 'top_jacket' ? 0.86 : 0.84, 0.01);
   collar.rotation.x = Math.PI / 2 + 0.15;
-  body.add(collar);
+  if (top === 'top_jacket') collar.scale.set(1, 1, 1.6);
+  if (top !== 'top_hoodie') body.add(collar);
 
   // articulated arms: shoulder ball -> upper sleeve -> elbow joint -> forearm -> watch -> hand + thumb
   const arms: THREE.Group[] = [];
@@ -725,16 +780,28 @@ function buildRunner(p: Props) {
     const arm = new THREE.Group();
     arm.position.set(sx * (0.29 + 0.11 * heft), 0.72, 0);
     arm.scale.set(limb, 1, limb);
-    const shoulder = mesh(new THREE.SphereGeometry(0.132, 20, 14), kit, 0, 0, 0);
+    const sleeve = top === 'top_singlet' ? skin : kit; // singlet: bare shoulders
+    const shoulder = mesh(new THREE.SphereGeometry(0.132, 20, 14), sleeve, 0, 0, 0);
     shoulder.scale.set(1, 0.95, 1.02);
     arm.add(shoulder);
-    arm.add(mesh(lathe([[0, 0.08], [0.115, 0.05], [0.124, -0.04], [0.118, -0.14], [0.105, -0.22], [0.092, -0.25], [0, -0.26]]), kit, 0, 0, 0));
+    arm.add(mesh(lathe([[0, 0.08], [0.115, 0.05], [0.124, -0.04], [0.118, -0.14], [0.105, -0.22], [0.092, -0.25], [0, -0.26]]), sleeve, 0, 0, 0));
+    if (top === 'top_singlet') {
+      const hole = mesh(new THREE.TorusGeometry(0.13, 0.022, 8, 24), trim, -sx * 0.02, 0.02, 0);
+      hole.rotation.y = Math.PI / 2;
+      arm.add(hole); // armhole trim
+    }
+    if (top === 'top_jacket') arm.add(mesh(new RoundedBoxGeometry(0.022, 0.26, 0.03, 2, 0.01), trim, sx * 0.118, -0.1, 0)); // sleeve stripe
 
     const elbow = new THREE.Group();
     elbow.position.set(0, -0.25, 0);
-    elbow.add(mesh(new THREE.SphereGeometry(0.088, 14, 10), skin, 0, 0, 0));
-    elbow.add(mesh(lathe([[0.088, 0.01], [0.104, -0.01], [0.106, -0.04], [0.098, -0.06]]), trim, 0, 0, 0)); // cuff
-    elbow.add(mesh(lathe([[0, 0.01], [0.082, -0.01], [0.078, -0.11], [0.074, -0.18], [0, -0.20]]), skin, 0, 0, 0));
+    const fore = longSleeve ? kit : skin;
+    elbow.add(mesh(new THREE.SphereGeometry(longSleeve ? 0.096 : 0.088, 14, 10), fore, 0, 0, 0));
+    if (top === 'top_tee') elbow.add(mesh(lathe([[0.088, 0.01], [0.104, -0.01], [0.106, -0.04], [0.098, -0.06]]), trim, 0, 0, 0)); // sleeve cuff
+    elbow.add(mesh(lathe([[0, 0.01], [0.082 + (longSleeve ? 0.012 : 0), -0.01], [0.078 + (longSleeve ? 0.012 : 0), -0.11], [0.074 + (longSleeve ? 0.01 : 0), -0.18], [0, -0.20]]), fore, 0, 0, 0));
+    if (longSleeve) {
+      elbow.add(mesh(lathe([[0.08, -0.155], [0.094, -0.16], [0.094, -0.19], [0.082, -0.195]]), trim, 0, 0, 0)); // wrist cuff
+      if (top === 'top_jacket') elbow.add(mesh(new RoundedBoxGeometry(0.02, 0.15, 0.028, 2, 0.008), trim, sx * 0.088, -0.07, 0));
+    }
     if (sx === -1) {
       // GPS running watch on the left wrist
       elbow.add(mesh(new THREE.CylinderGeometry(0.086, 0.086, 0.055, 16), mat(0x1b1e26, { roughness: 0.4 }), 0, -0.14, 0, false));
@@ -784,6 +851,9 @@ function buildRunner(p: Props) {
       const glint = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 6), shine);
       glint.position.set(-0.018, 0.035, 0.025);
       eye.add(glint);
+      const glint2 = new THREE.Mesh(new THREE.SphereGeometry(0.008, 6, 5), shine);
+      glint2.position.set(0.02, -0.025, 0.024);
+      eye.add(glint2);
     }
     head.add(eye);
     eyes.push(eye);
@@ -808,7 +878,7 @@ function buildRunner(p: Props) {
   head.add(hairGroup);
   const style = L.hair;
   const swing: THREE.Object3D[] = [];
-  const covered = L.headwear === 'hw_cap' || L.headwear === 'hw_beanie';
+  const covered = ['hw_cap', 'hw_beanie', 'hw_backcap', 'hw_bucket', 'hw_bobble'].includes(L.headwear);
   const isLong = style === 'long';
   const SQZ = 0.92; // the head lathe is squashed front-to-back by this much
 
@@ -1117,6 +1187,40 @@ function buildRunner(p: Props) {
     brim.rotation.x = -0.12;
     head.add(brim);
     head.add(mesh(new THREE.SphereGeometry(0.06, 10, 8), trim, 0, 1.22, 0));
+  } else if (hw === 'hw_backcap') {
+    // cap worn backwards: peak over the neck, adjuster strap showing at the front
+    head.add(mesh(capGeo(0.6).scale(1.04, 1, 1.05), kit, 0, 0.62, -0.01));
+    const brim = mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.05, 28, 1, false, Math.PI / 2, Math.PI), mat(new THREE.Color(kitC).multiplyScalar(0.75)), 0, 0.68, -0.42);
+    brim.scale.set(1.15, 1, 0.9);
+    brim.rotation.x = 0.16;
+    head.add(brim);
+    const strap = mesh(new THREE.TorusGeometry(0.12, 0.022, 8, 18, Math.PI), trim, 0, 0.7, 0.52);
+    head.add(strap);
+    head.add(mesh(new THREE.SphereGeometry(0.06, 10, 8), trim, 0, 1.22, 0));
+  } else if (hw === 'hw_bucket') {
+    // bucket hat: soft crown, ribbon band and a sloping all-round brim
+    head.add(mesh(capGeo(0.62).scale(1.07, 1, 1.09), kit, 0, 0.63, -0.01));
+    const rim = mesh(new THREE.CylinderGeometry(0.63, 0.76, 0.13, 40, 1, true), mat(new THREE.Color(kitC).multiplyScalar(0.85), { side: THREE.DoubleSide, roughness: 0.8 }), 0, 0.62, -0.01);
+    rim.scale.set(1, 1, 0.94);
+    head.add(rim);
+    const ribbon = mesh(new THREE.TorusGeometry(0.62, 0.04, 8, 40), trim, 0, 0.7, -0.01);
+    ribbon.rotation.x = Math.PI / 2;
+    ribbon.scale.set(1, 0.9, 1);
+    head.add(ribbon);
+  } else if (hw === 'hw_bobble') {
+    // striped bobble beanie with a big pom-pom
+    head.add(mesh(capGeo(0.76).scale(1.05, 1, 1.07), kit, 0, 0.6, -0.01));
+    const ringAt = (h: number, tube: number) => {
+      const r = 0.614 * Math.sqrt(Math.max(0, 1 - Math.pow(h / 0.76, 2)));
+      const st = mesh(new THREE.TorusGeometry(r + 0.004, tube, 8, 40), trim, 0, 0.6 + h, -0.01);
+      st.rotation.x = Math.PI / 2;
+      st.scale.set(1, 0.93, 1);
+      head.add(st);
+    };
+    ringAt(0.06, 0.08);
+    ringAt(0.3, 0.035);
+    ringAt(0.45, 0.03);
+    head.add(mesh(new THREE.IcosahedronGeometry(0.2, 2), trim, 0, 1.4, -0.01));
   } else if (hw === 'hw_beanie') {
     head.add(mesh(capGeo(0.72).scale(1.05, 1, 1.07), kit, 0, 0.6, -0.01));
     const cuff = mesh(new THREE.TorusGeometry(0.58, 0.08, 10, 40), trim, 0, 0.66, 0);
@@ -1176,6 +1280,7 @@ function buildRunner(p: Props) {
       const J: [Num, string][] = [];
       for (const o of [legs[0], legs[1]]) J.push([o.position as unknown as Num, 'y'], [o.rotation as unknown as Num, 'x'], [o.rotation as unknown as Num, 'y']);
       for (const o of [knees[0], knees[1], elbows[0], elbows[1]]) J.push([o.rotation as unknown as Num, 'x']);
+      for (const o of [elbows[0], elbows[1]]) J.push([o.rotation as unknown as Num, 'z']);
       for (const o of [arms[0], arms[1]]) J.push([o.rotation as unknown as Num, 'x'], [o.rotation as unknown as Num, 'z']);
       for (const k of ['x', 'y', 'z']) J.push([body.rotation as unknown as Num, k], [head.rotation as unknown as Num, k]);
       J.push([body.position as unknown as Num, 'y'], [root.rotation as unknown as Num, 'z']);
@@ -1194,7 +1299,8 @@ function buildRunner(p: Props) {
       blob.scale.set(bScale, bScale, 1);
 
       const br = (Math.sin(t * 2) + 1) / 2;
-      const bounce = jog ? Math.abs(Math.sin(t * rate)) * 0.065 * big : wave ? Math.abs(Math.sin(t * 3.6)) * 0.03 : 0;
+      const bounce = jog ? Math.abs(Math.sin(t * rate)) * 0.065 * big : 0;
+      elbows[0].rotation.z = elbows[1].rotation.z = 0;
 
       body.position.y = 0.7 + br * 0.015 + bounce + jump;
       body.rotation.x = run ? 0.16 : jog ? 0.07 : 0;
@@ -1253,9 +1359,17 @@ function buildRunner(p: Props) {
         arms[0].rotation.z = -0.12 - Math.sin(t * 2 + 1) * 0.05;
         arms[0].rotation.x = 0;
         elbows[0].rotation.x = -0.14 - Math.sin(t * 2) * 0.04;
-        arms[1].rotation.z = wave ? 2.15 + Math.sin(t * 6) * 0.25 : 0.12 + Math.sin(t * 2 + 1) * 0.05;
-        arms[1].rotation.x = wave ? -0.25 : 0;
-        elbows[1].rotation.x = wave ? -0.35 + Math.sin(t * 6) * 0.2 : -0.14 - Math.sin(t * 2) * 0.04;
+        if (wave) {
+          // upper arm out to the side, forearm up, hand waving from the elbow
+          arms[1].rotation.z = 1.32 + Math.sin(t * 4.5) * 0.06;
+          arms[1].rotation.x = -0.25;
+          elbows[1].rotation.x = -0.28;
+          elbows[1].rotation.z = 1.15 + Math.sin(t * 4.5) * 0.28;
+        } else {
+          arms[1].rotation.z = 0.12 + Math.sin(t * 2 + 1) * 0.05;
+          arms[1].rotation.x = 0;
+          elbows[1].rotation.x = -0.14 - Math.sin(t * 2) * 0.04;
+        }
       }
 
       // ---- action poses from the stage's idle loop (override the poses above)
@@ -1352,7 +1466,18 @@ function buildRunner(p: Props) {
       } else {
         body.rotation.y = 0;
         legs[0].rotation.y = legs[1].rotation.y = 0;
-        head.rotation.y = 0;
+        // standing still: every few seconds glance off to one side, then back
+        const idleStill = !action && !jog && !reacting;
+        const g = Math.sin(t * 0.42) * Math.sin(t * 0.17 + 1);
+        head.rotation.y = idleStill ? Math.sign(g) * Math.pow(Math.abs(g), 0.6) * 0.38 : 0;
+        if (idleStill) {
+          // slow weight shift from one leg to the other
+          const w = Math.sin(t * 0.55);
+          body.rotation.z += w * 0.03;
+          legs[0].rotation.x += w * 0.03;
+          knees[0].rotation.x += Math.max(0, w) * 0.12;
+          knees[1].rotation.x += Math.max(0, -w) * 0.12;
+        }
         root.rotation.z = 0;
       }
 
@@ -1383,8 +1508,8 @@ function buildRunner(p: Props) {
 let shotRenderer: THREE.WebGLRenderer | null = null;
 const shotCache = new Map<string, string>();
 
-export function renderHeadshot(p: Omit<Props, 'mood' | 'variant' | 'style'>, px = 192): string | null {
-  const key = JSON.stringify([p.layers, p.kit, p.kitTrim, Math.round((p.fitness ?? 0) * 20) / 20, px]);
+export function renderHeadshot(p: Omit<Props, 'mood' | 'variant' | 'style'>, px = 192, focus: 'head' | 'body' | 'shoes' = 'head'): string | null {
+  const key = JSON.stringify([p.layers, p.kit, p.kitTrim, Math.round((p.fitness ?? 0) * 20) / 20, px, focus]);
   const hit = shotCache.get(key);
   if (hit) return hit;
   try {
@@ -1408,8 +1533,9 @@ export function renderHeadshot(p: Omit<Props, 'mood' | 'variant' | 'style'>, px 
     const runner = buildRunner({ ...p, mood: 'neutral' });
     scene.add(runner.root);
     const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
-    camera.position.set(0.55, 2.12, 3.15);
-    camera.lookAt(0, 2.02, 0);
+    if (focus === 'body') { camera.position.set(0.65, 1.15, 4.4); camera.lookAt(0, 1.0, 0); }
+    else if (focus === 'shoes') { camera.position.set(0.45, 0.32, 1.75); camera.lookAt(0, 0.22, 0); }
+    else { camera.position.set(0.55, 2.12, 3.15); camera.lookAt(0, 2.02, 0); }
     shotRenderer.render(scene, camera);
     const url = shotRenderer.domElement.toDataURL('image/png');
     scene.traverse((o) => {

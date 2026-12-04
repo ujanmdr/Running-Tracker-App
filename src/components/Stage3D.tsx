@@ -8,7 +8,7 @@ export function Stage3D(_props: {
   kit?: string;
   kitTrim?: string;
   mood: Mood;
-  variant?: 'stadium' | 'turntable';
+  variant?: 'stadium' | 'turntable' | 'studio';
   style?: StyleProp<ViewStyle>;
   fitness?: number;
 }) {
@@ -16,6 +16,6 @@ export function Stage3D(_props: {
 }
 
 /** Still 3D portrait for lists. Web only; phones fall back to the 2D head (see ProfileAvatar). */
-export function renderHeadshot(_p: { layers?: Layers | null; kit?: string; kitTrim?: string; fitness?: number }, _px?: number): string | null {
+export function renderHeadshot(_p: { layers?: Layers | null; kit?: string; kitTrim?: string; fitness?: number }, _px?: number, _focus?: 'head' | 'body' | 'shoes'): string | null {
   return null;
 }
