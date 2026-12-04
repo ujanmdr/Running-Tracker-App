@@ -4,10 +4,14 @@ import { ITEMS, SLOT_LABELS, randomLayers, resolve, type Layers, type Slot } fro
 import { colors, font, glass, glow, radius } from '../lib/theme';
 import { Avatar } from './Avatar';
 import { Stage3D, renderHeadshot } from './Stage3D';
+import { PixelSprite } from './pixel/PixelSprite';
+import { PixelScene } from './pixel/PixelScene';
+import { setRunnerStyle, useRunnerStyle } from '../lib/runnerStyle';
 import { Label } from './ui';
 
 const SLOTS: Slot[] = ['top', 'bottom', 'shoes', 'kit', 'hair', 'hairColor', 'headwear', 'eyewear', 'eyes', 'skin'];
-const HINT = 'Drag to spin · Tap to jump · 2× click to reset';
+const HINT_3D = 'Drag to spin · Tap to jump · 2× click to reset';
+const HINT_2D = 'Tap your runner to jump';
 
 /** Which part of the runner a thumbnail should frame for the chosen category. */
 function focusFor(slot: Slot): 'head' | 'body' | 'shoes' {
@@ -34,10 +38,15 @@ export function AvatarEditor({ layers, onChange, level = 1, kit, kitTrim, studio
   const unlocked = options.filter((o) => o.unlock <= level).length;
   const focus = focusFor(slot);
   const web = Platform.OS === 'web';
+  const runnerStyle = useRunnerStyle();
+  const px = runnerStyle === '2d'; // pixel-art runner (always on phones)
+  const HINT = px ? HINT_2D : HINT_3D;
 
   const stage = (
     <View style={studio ? StyleSheet.absoluteFill : s.inlineStage}>
-      {web ? (
+      {px ? (
+        <PixelScene variant="studio" layers={L} kit={kit} kitTrim={kitTrim} />
+      ) : web ? (
         <Stage3D variant="studio" layers={L} kit={kit} kitTrim={kitTrim} mood="neutral" style={StyleSheet.absoluteFill} />
       ) : (
         <View style={s.stage2d}>
@@ -45,9 +54,21 @@ export function AvatarEditor({ layers, onChange, level = 1, kit, kitTrim, studio
         </View>
       )}
       <View style={[s.hudTop, studio && { top: 14 }]} pointerEvents="box-none">
-        <View style={s.hudPill}>
-          <View style={s.hudDot} />
-          <Text style={s.hudText}>LV {level}</Text>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={s.hudPill}>
+            <View style={s.hudDot} />
+            <Text style={s.hudText}>LV {level}</Text>
+          </View>
+          {web ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={px ? 'Show the 3D runner' : 'Show the 2D runner'}
+              onPress={() => setRunnerStyle(px ? '3d' : '2d')}
+              style={({ pressed }) => [s.hudBtn, pressed && { opacity: 0.75 }]}
+            >
+              <Text style={s.hudBtnText}>{px ? '2D · switch to 3D' : '3D · switch to 2D'}</Text>
+            </Pressable>
+          ) : null}
         </View>
         <Pressable
           accessibilityRole="button"
@@ -93,15 +114,12 @@ export function AvatarEditor({ layers, onChange, level = 1, kit, kitTrim, studio
         {slot === 'kit' && kit ? (
           <Label style={{ marginTop: -4 }}>You wear your squad&apos;s colours. This kit shows when you&apos;re not in a squad.</Label>
         ) : null}
-        {!web && (slot === 'top' || slot === 'bottom') ? (
-          <Label style={{ marginTop: -4 }}>Tops and bottoms show on the 3D runner (web for now).</Label>
-        ) : null}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.itemRow}>
           {options.map((o) => {
             const locked = o.unlock > level;
             const selected = L[slot] === o.id;
             const preview = { ...L, [slot]: o.id };
-            const thumb = web ? renderHeadshot({ layers: preview, kit, kitTrim }, 144, focus) : null;
+            const thumb = web && !px ? renderHeadshot({ layers: preview, kit, kitTrim }, 144, focus) : null;
             return (
               <Pressable
                 key={o.id}
@@ -112,8 +130,10 @@ export function AvatarEditor({ layers, onChange, level = 1, kit, kitTrim, studio
                 onPress={() => onChange(preview)}
                 style={({ pressed }) => [s.assetCard, selected && s.assetCardActive, locked && { opacity: 0.42 }, pressed && !locked && { transform: [{ scale: 0.96 }] }]}
               >
-                <View style={s.thumbBox}>
-                  {thumb ? (
+                <View style={[s.thumbBox, px && { backgroundColor: '#9ED4C6' }]}>
+                  {px ? (
+                    <PixelSprite input={{ layers: preview, kit, kitTrim }} size={slot === 'bottom' ? 50 : 70} crop={slot === 'bottom' ? 'full' : focus} />
+                  ) : thumb ? (
                     <Image source={{ uri: thumb }} style={s.thumbImg} resizeMode="cover" />
                   ) : (
                     <View style={s.thumb2d}><Avatar layers={preview} size={68} kit={kit} kitTrim={kitTrim} /></View>
