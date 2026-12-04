@@ -8,9 +8,8 @@
  * eyes, headwear, eyewear, shoes, kit colours). Idle loop: breathing, blinking, waving and hair
  * sway. The camera drifts slowly; drag sideways to turn around the runner.
  *
- * `fitness` (-1..1, see lib/fitness.ts) reshapes the body: below 0 the torso, hips and limbs
- * round out and laps get slower with longer breathers; above 0 the shoulders broaden, the waist
- * narrows and laps get quicker.
+ * `fitness` (-1..0, see lib/fitness.ts) reshapes the body: below 0 the torso, hips and limbs
+ * round out and laps get slower with longer breathers.
  */
 import React, { useEffect, useRef } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
@@ -31,7 +30,6 @@ type Props = {
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 const heftOf = (p: Props) => clamp01(-(p.fitness ?? 0));
-const fitOf = (p: Props) => clamp01(p.fitness ?? 0);
 
 const TRACK_R = 22.8; // the runner stands in lane 2 (the camera must stay inside the trackside wall at r=31.4)
 
@@ -159,8 +157,8 @@ function mount(el: HTMLDivElement, p: Props) {
   // ---- stadium idle loop (camera stays put): stand, wave hello, stand, run a lap of the track,
   // brake, catch its breath, turn back to the camera, wave again. Every move has legs stepping:
   // turning on the spot uses small steps, and stride rate is tied to the distance covered.
-  // out of shape: slower laps and a longer breather; athletic: quicker laps
-  const LAP = (15 * (1 + 0.4 * heftOf(p))) / (1 + 0.1 * fitOf(p)); // seconds of running for one lap of lane 2
+  // out of shape: slower laps and a longer breather
+  const LAP = 15 * (1 + 0.4 * heftOf(p)); // seconds of running for one lap of lane 2
   const TURN = 0.9, BRAKE = 1.0, BREATH = 2.4 * (1 + 0.8 * heftOf(p));
   const LAP_TOTAL = TURN + LAP + BRAKE + BREATH + TURN;
   const PLAN: [('idle' | 'wave' | 'lap'), number][] = [['idle', 4], ['wave', 3], ['idle', 5], ['lap', LAP_TOTAL], ['idle', 1], ['wave', 2.6]];
@@ -622,8 +620,8 @@ const HEAD_PROFILE: [number, number][] = [[0, 0.02], [0.36, 0.06], [0.49, 0.22],
 
 function buildRunner(p: Props) {
   const L = resolve(p.layers);
-  const heft = heftOf(p), fit = fitOf(p);
-  const limb = 1 + 0.22 * heft + 0.08 * fit; // thigh / arm girth
+  const heft = heftOf(p);
+  const limb = 1 + 0.22 * heft; // thigh / arm girth
   const skinC = item(L.skin, 'skin').value!;
   const hairC = item(L.hairColor, 'hairColor').value!;
   const shoeC = item(L.shoes, 'shoes').value!;
@@ -691,13 +689,12 @@ function buildRunner(p: Props) {
   body.position.y = 0.7;
   root.add(body);
   const TORSO_FIT: [number, number][] = [[0.29, 0.12], [0.315, 0.26], [0.338, 0.44], [0.348, 0.6], [0.325, 0.72], [0.26, 0.82], [0.15, 0.88], [0, 0.9]];
-  // per point: how much heft pushes it out (belly most) and how much fitness moves it (waist in, chest out)
+  // per point: how much heft pushes it out (belly most)
   const ROUND = [0.42, 0.5, 0.44, 0.3, 0.18, 0.1, 0.05, 0];
-  const ATHL = [-0.16, -0.14, 0.02, 0.16, 0.2, 0.14, 0.05, 0];
-  const bend = (i: number) => 1 + ROUND[i] * heft + ATHL[i] * fit;
+  const bend = (i: number) => 1 + ROUND[i] * heft;
   const TORSO = TORSO_FIT.map(([r, y], i) => [r * bend(i), y] as [number, number]);
   const SQ = 0.86 + 0.12 * heft;
-  const hip = 1 + 0.3 * heft - 0.06 * fit;
+  const hip = 1 + 0.3 * heft;
   body.add(mesh(lathe([[0, -0.07], [0.23 * hip, -0.06], [0.315 * hip, -0.02], [0.32 * hip, 0.1], [0.305 * bend(1), 0.22], [0, 0.24]], SQ), shorts, 0, 0, 0));
   body.add(mesh(lathe(TORSO, SQ), kit, 0, 0, 0));
   // chest stripe: a thin band hugging the torso
@@ -726,7 +723,7 @@ function buildRunner(p: Props) {
   const elbows: THREE.Group[] = [];
   for (const sx of [-1, 1]) {
     const arm = new THREE.Group();
-    arm.position.set(sx * (0.29 + 0.11 * heft + 0.06 * fit), 0.72, 0);
+    arm.position.set(sx * (0.29 + 0.11 * heft), 0.72, 0);
     arm.scale.set(limb, 1, limb);
     const shoulder = mesh(new THREE.SphereGeometry(0.132, 20, 14), kit, 0, 0, 0);
     shoulder.scale.set(1, 0.95, 1.02);

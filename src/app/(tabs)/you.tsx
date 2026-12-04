@@ -125,8 +125,8 @@ export default function You() {
         <Card>
           <FitnessCard data={fitness.data} />
           <Body muted>
-            Two days off are free. After that your runner slowly gets out of shape and your runs earn a little less for your
-            squad, down to 80% at worst. One to three runs bring you back. Running steadily makes your runner more athletic.
+            Two days off are free. After that your runner gets Lazy (runs earn 90% for your squad), and after about a week
+            off, Couch mode (80%). One or two runs bring you back to Race ready.
           </Body>
           <Label>Rest days (don&apos;t count as days off)</Label>
           <Row style={{ flexWrap: 'wrap' }}>

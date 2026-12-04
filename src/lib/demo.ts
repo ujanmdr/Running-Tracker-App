@@ -135,8 +135,8 @@ function seedDB(): DB {
 // matemates' fixed weekly numbers (km, run days)
 const MATE_WEEK = [[18.4, 3], [12.1, 2], [22.7, 4], [6.3, 1], [15.0, 3]];
 const OPP_WEEK_PTS = 1240;
-// squadmates' fitness, one of each look: athlete, race ready, toned, out of shape, sluggish
-const MATE_FITNESS = [0.82, 0.1, 0.45, -0.3, -0.12];
+// squadmates' fitness: race ready, lazy, race ready, couch mode, lazy
+const MATE_FITNESS = [0, -0.3, 0, -0.8, -0.15];
 
 // ---------- persistence ----------
 let db: DB = load();

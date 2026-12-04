@@ -1,5 +1,5 @@
 /**
- * Fitness: how in-form a runner is, from -1 (hibernating) through 0 (race ready) to +1 (athlete).
+ * Fitness: how in-form a runner is, from -1 (fully out of shape) to 0 (race ready).
  *
  * It is a pure replay of the last 60 days of runs, so it is always the same answer for the same
  * history. The server runs the same rules in SQL (internal.fitness_state in 0007_fitness.sql) and
@@ -8,16 +8,15 @@
  * Rules, applied day by day (UTC days, like the rest of the league):
  * - New runners start race ready; nothing counts until their first qualifying run.
  * - A day with no qualifying run counts as idle, unless it is one of your rest days or a paused day.
- * - The first GRACE idle days in a row are free. After that each idle day fades positive fitness by
- *   FADE, and once at 0 it sinks by 1/DECAY_DAYS a day (so it bottoms out about two weeks in).
- * - Every run scores at the multiplier for your fitness at that moment (floor 0.80).
+ * - The first GRACE idle days in a row are free. After that fitness sinks by 1/DECAY_DAYS a day
+ *   (so it bottoms out about two weeks in).
+ * - Three stages: Race ready (0, full points), Lazy (down to -0.5, 90%), Couch mode (below -0.5, 80%).
+ *   Every run scores at the multiplier for your fitness at that moment.
  * - A qualifying run (ok, at least 1 km) clears heaviness: +0.35 + 0.05 per km, up to 0.
- *   Once at 0 or above, the first qualifying run of a day builds fitness: +0.05 + 0.005 per km, up to +1.
  */
 
 export const GRACE = 2;
 export const DECAY_DAYS = 12;
-export const FADE = 0.1;
 export const FLOOR = 0.8;
 export const WINDOW_DAYS = 60;
 export const QUALIFY_M = 1000;
@@ -25,36 +24,24 @@ export const COMEBACK_XP = 100;
 export const PAUSE_MAX_DAYS = 21;
 export const MAX_REST_DAYS = 2;
 
-export type TierId = 'hibernating' | 'couch' | 'out_of_shape' | 'sluggish' | 'race_ready' | 'toned' | 'athlete';
+export type TierId = 'couch' | 'lazy' | 'race_ready';
 export type Tier = { id: TierId; name: string; blurb: string; color: string };
 
 export const TIERS: Record<TierId, Tier> = {
-  hibernating: { id: 'hibernating', name: 'Hibernating', blurb: 'Your runner is snoozing. Any run wakes them up.', color: '#8A8FA3' },
   couch: { id: 'couch', name: 'Couch mode', blurb: 'Comfy, but slow. Two runs get you back to full points.', color: '#B07CD8' },
-  out_of_shape: { id: 'out_of_shape', name: 'Out of shape', blurb: 'A 2 km run gets you back in form.', color: '#F2994A' },
-  sluggish: { id: 'sluggish', name: 'Sluggish', blurb: 'One run and you are race ready again.', color: '#F2C94C' },
+  lazy: { id: 'lazy', name: 'Lazy', blurb: 'One run of 3 km and you are race ready again.', color: '#F2994A' },
   race_ready: { id: 'race_ready', name: 'Race ready', blurb: 'Full points on every run.', color: '#4CC38A' },
-  toned: { id: 'toned', name: 'Toned', blurb: 'Steady running is paying off.', color: '#2DB4C8' },
-  athlete: { id: 'athlete', name: 'Athlete', blurb: 'Peak form. Keep the rhythm going.', color: '#2F7BFF' },
 };
 
 export function tierFor(f: number): Tier {
-  if (f >= 0.7) return TIERS.athlete;
-  if (f >= 0.3) return TIERS.toned;
   if (f >= 0) return TIERS.race_ready;
-  const heft = -f;
-  if (heft <= 0.2) return TIERS.sluggish;
-  if (heft <= 0.45) return TIERS.out_of_shape;
-  if (heft < 0.95) return TIERS.couch;
-  return TIERS.hibernating;
+  return -f <= 0.5 ? TIERS.lazy : TIERS.couch;
 }
 
-/** Points multiplier for a run made at fitness f. Only the out-of-shape side changes points. */
+/** Points multiplier for a run made at fitness f: 1.00 race ready, 0.90 lazy, 0.80 couch mode. */
 export function multFor(f: number, floor = FLOOR): number {
   if (f >= 0) return 1;
-  const heft = -f;
-  const m = heft <= 0.2 ? 0.95 : heft <= 0.45 ? 0.9 : heft < 0.95 ? 0.85 : 0.8;
-  return Math.max(floor, m);
+  return Math.max(floor, -f <= 0.5 ? 0.9 : 0.8);
 }
 
 export type FitnessRun = { id: string; started_at: string; verified_m: number; status: string };
@@ -107,16 +94,14 @@ export function computeFitness({ runs, restDays = [], pauses = [], joinedOn, tod
     if (active && !rest.has(weekday(d)) && !paused(d)) {
       // count this day as idle up front; a qualifying run below resets the count
       idle += 1;
-      if (idle > GRACE) f = f > 0 ? Math.max(0, f - FADE) : Math.max(-1, f - 1 / DECAY_DAYS);
+      if (idle > GRACE) f = Math.max(-1, f - 1 / DECAY_DAYS);
     }
     if (d === end) startOfToday = f;
-    let gained = false;
     for (const r of dayRuns) {
       runMult[r.id] = multFor(f);
       if (r.status !== 'ok' || r.verified_m < QUALIFY_M) continue;
       const km = Math.min(r.verified_m, 15000) / 1000;
       if (f < 0) f = Math.min(0, f + 0.35 + 0.05 * km);
-      else if (!gained) { f = Math.min(1, f + 0.05 + 0.005 * km); gained = true; }
     }
     if (qualifies) { idle = 0; active = true; }
   }

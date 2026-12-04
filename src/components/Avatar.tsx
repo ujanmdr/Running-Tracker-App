@@ -49,8 +49,8 @@ const INK = '#2A2230';
  *
  * `animate` turns on a gentle idle loop: breathing, blinking, a slight head tilt, arm and hair sway.
  *
- * `fitness` (-1..1, see lib/fitness.ts) reshapes the body smoothly: below 0 the runner gets rounder
- * and sleepier, above 0 the shoulders broaden and the waist narrows. 0 is the builder's look.
+ * `fitness` (-1..0, see lib/fitness.ts) reshapes the body smoothly: below 0 the runner gets rounder
+ * and sleepier. 0 is the builder's look.
  */
 export function Avatar({ layers, size = 160, kit, kitTrim, mood = 'happy', animate = false, fitness = 0 }: {
   layers?: Layers | null; size?: number; kit?: string; kitTrim?: string; mood?: Mood; animate?: boolean; fitness?: number;
@@ -69,12 +69,11 @@ export function Avatar({ layers, size = 160, kit, kitTrim, mood = 'happy', anima
   const shorts = tone('#2E3440', -0.25);
 
   const heft = Math.min(1, Math.max(0, -fitness));
-  const fit = Math.min(1, Math.max(0, fitness));
-  const body = torsoShape(heft, fit);
+  const body = torsoShape(heft);
   const armOut = (body.wT - 44) / 2;
-  const armW = 9.5 + 3 * heft + 1.2 * fit;
+  const armW = 9.5 + 3 * heft;
   const hipSx = 1 + 0.28 * heft;
-  const legSx = 1 + 0.22 * heft + 0.1 * fit;
+  const legSx = 1 + 0.22 * heft;
 
   const a = animate ? 1 : 0;
   // out of shape: slower, deeper breaths
@@ -151,10 +150,6 @@ export function Avatar({ layers, size = 160, kit, kitTrim, mood = 'happy', anima
             <Path d={`M${60 - body.wB / 2 + 5} 103 Q60 ${108 + 5 * heft} ${60 + body.wB / 2 - 5} 103`}
               stroke={jacket.d} strokeWidth={1.6} fill="none" opacity={Math.min(0.7, heft)} strokeLinecap="round" />
           ) : null}
-          {fit > 0.25 ? (
-            <Path d={`M${60 - body.wT / 2 + 3} 78 L60 ${84 + 2 * fit} L${60 + body.wT / 2 - 3} 78`}
-              stroke={jacket.d} strokeWidth={1.4} fill="none" opacity={Math.min(0.5, fit * 0.6)} strokeLinecap="round" />
-          ) : null}
         </G>
         <Path d="M49 70 H71 L65 78 H55 Z" fill={trim} />
         <Path d="M60 78 V113" stroke={jacket.d} strokeWidth={1.6} strokeLinecap="round" />
@@ -182,12 +177,11 @@ export function Avatar({ layers, size = 160, kit, kitTrim, mood = 'happy', anima
 const hScale = (cx: number, sx: number) => `translate(${cx} 0) scale(${sx} 1) translate(${-cx} 0)`;
 
 /**
- * The jacket outline. Fit is a 44 x 44 rounded square; heft widens it and bulges the sides,
- * fitness broadens the shoulders and narrows the waist into a V.
+ * The jacket outline. Race ready is a 44 x 44 rounded square; heft widens it and bulges the sides.
  */
-function torsoShape(heft: number, fit: number) {
-  const wT = 44 + 10 * heft + 8 * fit; // shoulders
-  const wB = 44 + 15 * heft - 8 * fit; // waist
+function torsoShape(heft: number) {
+  const wT = 44 + 10 * heft; // shoulders
+  const wB = 44 + 15 * heft; // waist
   const bulge = 4 * heft;
   const r = 11 + 4 * heft;
   const T = 70, B = 114, M = (T + B) / 2;

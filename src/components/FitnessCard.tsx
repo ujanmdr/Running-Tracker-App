@@ -1,5 +1,5 @@
 /**
- * Form meter: where the runner sits between Hibernating (-1) and Athlete (+1), what the next run
+ * Form meter: where the runner sits between Couch mode (-1) and Race ready (0), what the next run
  * earns, and the way back. Used on Home (compact) and in the You tab (with rest days and pause).
  */
 import React from 'react';
@@ -10,16 +10,16 @@ import { colors, font } from '../lib/theme';
 export function fitnessLine(f: MyFitness): string {
   if (f.pause) return `Paused until ${new Date(f.pause.ends_on + 'T00:00:00Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}. Your form is frozen.`;
   if (f.mult < 1) return `Your next run earns ${Math.round(f.mult * 100)}% points. ${TIERS[f.tier].blurb}`;
-  if (f.idle_days >= 2 && f.fitness <= 0) return 'Run today to stay race ready. Tomorrow you start feeling sluggish.';
+  if (f.idle_days >= 2 && f.fitness <= 0) return 'Run today to stay race ready. Tomorrow your runner gets lazy.';
   return TIERS[f.tier].blurb;
 }
 
 export function FitnessMeter({ fitness }: { fitness: number }) {
-  const pct = (Math.max(-1, Math.min(1, fitness)) + 1) / 2;
+  const pct = Math.max(-1, Math.min(0, fitness)) + 1;
   return (
     <View style={s.track} accessibilityLabel={`Form ${tierFor(fitness).name}`}>
-      <View style={[s.zone, { left: 0, width: '50%', backgroundColor: '#F2994A33' }]} />
-      <View style={[s.zone, { left: '50%', width: '50%', backgroundColor: '#2F7BFF33' }]} />
+      <View style={[s.zone, { left: 0, width: '50%', backgroundColor: '#B07CD833' }]} />
+      <View style={[s.zone, { left: '50%', width: '50%', backgroundColor: '#F2994A33' }]} />
       <View style={s.mid} />
       <View style={[s.knob, { left: `${pct * 100}%`, backgroundColor: tierFor(fitness).color }]} />
     </View>
@@ -42,7 +42,7 @@ export function FitnessCard({ data, compact }: { data: MyFitness; compact?: bool
       <FitnessMeter fitness={data.fitness} />
       {compact ? null : (
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={s.end}>Hibernating</Text><Text style={s.end}>Race ready</Text><Text style={s.end}>Athlete</Text>
+          <Text style={s.end}>Couch mode</Text><Text style={s.end}>Lazy</Text><Text style={s.end}>Race ready</Text>
         </View>
       )}
       <Text style={s.line}>{fitnessLine(data)}</Text>

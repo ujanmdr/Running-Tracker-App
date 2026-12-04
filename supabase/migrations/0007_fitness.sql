@@ -1,9 +1,9 @@
 -- Running League: fitness (the runner's body follows how much you run).
--- Fitness goes from -1 (hibernating) through 0 (race ready) to +1 (athlete). It is replayed from the
+-- Fitness goes from -1 (fully out of shape) to 0 (race ready). It is replayed from the
 -- last 60 days of runs, rest days and pauses, so it never drifts. The same rules live in
 -- src/lib/fitness.ts for demo mode and tests: keep the two in step.
 --
--- Only the out-of-shape side changes points: runs score at 0.95 / 0.90 / 0.85 / 0.80 of normal.
+-- Three stages: Race ready (full points), Lazy (runs score 90%), Couch mode (80%).
 -- XP and the consistency bonus are never reduced.
 
 -- ---------------- settings ----------------
@@ -38,21 +38,15 @@ revoke all on public.fitness_pauses from anon;
 create or replace function internal.fitness_mult(p_f numeric, p_floor numeric) returns numeric
 language sql immutable as $$
   select case when p_f >= 0 then 1.0
-              when -p_f <= 0.2 then greatest(p_floor, 0.95)
-              when -p_f <= 0.45 then greatest(p_floor, 0.90)
-              when -p_f < 0.95 then greatest(p_floor, 0.85)
+              when -p_f <= 0.5 then greatest(p_floor, 0.90)
               else greatest(p_floor, 0.80) end
 $$;
 
 create or replace function internal.fitness_tier(p_f numeric) returns text
 language sql immutable as $$
-  select case when p_f >= 0.7 then 'athlete'
-              when p_f >= 0.3 then 'toned'
-              when p_f >= 0 then 'race_ready'
-              when -p_f <= 0.2 then 'sluggish'
-              when -p_f <= 0.45 then 'out_of_shape'
-              when -p_f < 0.95 then 'couch'
-              else 'hibernating' end
+  select case when p_f >= 0 then 'race_ready'
+              when -p_f <= 0.5 then 'lazy'
+              else 'couch' end
 $$;
 
 -- Replays fitness up to the end of p_day (UTC).
@@ -69,7 +63,6 @@ declare
   f numeric := 0;
   idle int := 0;
   v_sod numeric := 0;
-  v_gained boolean;
   v_qual boolean;
   v_km numeric;
   v_map jsonb := '{}'::jsonb;
@@ -85,13 +78,10 @@ begin
        and not exists (select 1 from public.fitness_pauses fp where fp.user_id = p_user and d between fp.starts_on and fp.ends_on) then
       idle := idle + 1;
       if idle > s.fitness_grace_days then
-        if f > 0 then f := greatest(0, f - 0.1);
-        else f := greatest(-1, f - 1.0 / s.fitness_decay_days);
-        end if;
+        f := greatest(-1, f - 1.0 / s.fitness_decay_days);
       end if;
     end if;
     if d = p_day then v_sod := f; end if;
-    v_gained := false;
     v_qual := false;
     for r in select id, verified_m, status from public.runs
              where user_id = p_user and status in ('ok', 'flagged') and (started_at at time zone 'UTC')::date = d
@@ -102,9 +92,7 @@ begin
       continue when r.status <> 'ok' or r.verified_m < 1000;
       v_qual := true;
       v_km := least(r.verified_m, 15000) / 1000.0;
-      if f < 0 then f := least(0, f + 0.35 + 0.05 * v_km);
-      elsif not v_gained then f := least(1, f + 0.05 + 0.005 * v_km); v_gained := true;
-      end if;
+      if f < 0 then f := least(0, f + 0.35 + 0.05 * v_km); end if;
     end loop;
     if v_qual then idle := 0; v_active := true; end if;
     d := d + 1;
