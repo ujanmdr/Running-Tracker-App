@@ -1,20 +1,27 @@
 /**
- * Pixel-art world for the 2D runner: a teal city skyline under cream clouds, an elevated track
- * deck over the water, and the runner on it. On Home the runner stands, waves, runs a "lap"
- * (the world scrolls past, nearer layers faster), stops to catch its breath, and starts over.
+ * The runner's world. The illustrated runner (character="sheet") runs through Ujan's watercolour
+ * Nepal village: three paintings chained into one seamless strip that loops sideways while the
+ * runner moves, at its speed, and stands still when it stops. The code-drawn pixel runner gets a
+ * pixel-art world: a teal city skyline under cream clouds and an elevated track deck over the water.
+ * On Home the runner stands, waves, runs a "lap", stops to catch its breath, and starts over.
  * In the editor (variant="studio") it stands centre stage and waves; a tap makes it jump.
  *
  * World units: the deck top is y = 0, up is negative. The view box is fitted to the layout so the
  * runner is always the same share of the screen height, whatever the screen shape.
  */
 import React from 'react';
-import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { Animated, Image, Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Svg, { G, Path, Rect } from 'react-native-svg';
 import type { Layers } from '../../avatar/catalog';
 import { CRISP, SpriteG } from './PixelSprite';
 import { SHEET, SheetRunner, sheetFrame, type SheetPose } from './SheetRunner';
 import { FRAMES, GROUND_ROW, HIP_COL, type PoseKind } from './sprite';
-import { item, resolve } from '../../avatar/catalog';
+
+// the village strip (assets/scene/village-strip.jpg): its size, and where the stone path is
+const VILLAGE = require('../../../assets/scene/village-strip.jpg');
+const STRIP = { w: 3390, h: 720, ground: 0.875 };
+/** Height to draw the village at: on Home it fills the scene; in the studio the path sits at 47% height. */
+const stripH = (h: number, studio: boolean) => (studio ? (0.47 * h) / STRIP.ground : h);
 
 type Props = {
   layers?: Layers | null; kit?: string; kitTrim?: string; fitness?: number; mood?: string;
@@ -126,11 +133,16 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
   const jumpAt = React.useRef(-10);
   const t0Ref = React.useRef(0);
   const heft = Math.min(1, Math.max(0, -fitness));
+  // Lazy and Couch mode show the fat build of the illustrated runner
+  const build = fitness < 0 ? 'fat' : 'slim';
+  // village scroll, moved every frame without re-rendering: screen px per world unit, tile width
+  const [bgX] = React.useState(() => new Animated.Value(0));
+  const bgFit = React.useRef({ k: 2.75, tile: 2000 });
 
   React.useEffect(() => {
     let raf = 0, last = performance.now(), lastPaint = 0;
     const t0 = (t0Ref.current = last);
-    let scroll = 0, phase = 0, sphase = 0, sf = 16;
+    let scroll = 0, phase = 0, sphase = 0, sf = 15, bg = 0;
     const lap = 11 + heft * 5, rest = 2.6 + heft * 2.2;
     // the illustrated runner turns to face you to wave, then turns back and runs
     const plan: [Step, number][] = sheet
@@ -162,6 +174,11 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
           const gait: SheetPose = speed < 6 ? 'stand' : speed < 38 ? 'walk' : speed < 85 ? 'run' : 'sprint';
           sphase += (speed * dt) / (gait === 'walk' ? 26 : gait === 'run' ? 44 : 62);
           sf = sheetFrame(gait, Math.floor(sphase * 5));
+          // the village slides past only while the legs are moving, at the runner's speed
+          if (gait !== 'stand') {
+            bg += speed * dt * bgFit.current.k;
+            bgX.setValue(-(bg % bgFit.current.tile));
+          }
         }
       } else if (step === 'wave') { frame = Math.floor(t * 7) % FRAMES.wave; sf = sheetFrame('wave', Math.floor(t * 3.2)); }
       else if (step === 'turn') sf = sheetFrame('turn', Math.floor((into / dur) * 4));
@@ -181,7 +198,14 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [studio, heft, sheet]);
+  }, [studio, heft, sheet, bgX]);
+
+  // the same fit as below, for the scroll loop: px per world unit and the village tile width
+  React.useEffect(() => {
+    if (!size || size.h <= 0) return;
+    const runnerPx = Math.max(90, size.h * (studio ? 0.3 : 0.25));
+    bgFit.current = { k: runnerPx / 40, tile: Math.round((STRIP.w * stripH(size.h, studio)) / STRIP.h) };
+  }, [size, studio]);
 
   const onLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
@@ -200,13 +224,32 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
     const y0 = -(studio ? 0.47 : size.w < 520 ? 0.76 : 0.72) * vbH;
     const sc = view.scroll;
     if (sheet) {
-      // the illustrated runner sits on the deck as a positioned image over the SVG world
+      // the illustrated runner stands on the village's stone path; the painting fills the height
       const s = (runnerPx * (studio ? 1.1 : size.w < 520 ? 1.2 : 1.5)) / SHEET.cellH; // screen px per sheet px
-      const footX = -x0 * k, footY = -y0 * k - view.lift * k;
-      const L = resolve(layers);
+      const imgH = stripH(size.h, studio);
+      const tileW = Math.round((STRIP.w * imgH) / STRIP.h);
+      const footX = -x0 * k, footY = STRIP.ground * imgH - view.lift * k;
       overlay = (
         <View pointerEvents="none" style={{ position: 'absolute', left: footX - SHEET.anchorX * s, top: footY - SHEET.baseline * s }}>
-          <SheetRunner frame={view.sf} scale={s} kit={kit ?? item(L.kit, 'kit').value!} widen={1 + heft * 0.22} />
+          <SheetRunner frame={view.sf} scale={s} build={build} />
+        </View>
+      );
+      const copies = Math.ceil(size.w / tileW) + 1;
+      return (
+        <View style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]} onLayout={onLayout}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            accessibilityRole="button"
+            accessibilityLabel="Make your runner jump"
+            onPress={() => { jumpAt.current = (performance.now() - t0Ref.current) / 1000; }}
+          >
+            <Animated.View style={{ position: 'absolute', left: 0, top: 0, height: imgH, width: tileW * copies, flexDirection: 'row', transform: [{ translateX: bgX }] }}>
+              {Array.from({ length: copies }, (_, i) => (
+                <Image key={i} source={VILLAGE} style={{ width: tileW, height: imgH }} />
+              ))}
+            </Animated.View>
+            {overlay}
+          </Pressable>
         </View>
       );
     }
