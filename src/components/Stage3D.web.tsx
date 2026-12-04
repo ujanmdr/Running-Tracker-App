@@ -8,7 +8,7 @@
  * eyes, headwear, eyewear, shoes, kit colours). Idle loop: breathing, blinking, waving and hair
  * sway. The camera drifts slowly; drag sideways to turn around the runner.
  *
- * `fitness` (-1..1, see lib/fitness.ts) reshapes the body: below 0 the torso, hips, limbs and cheeks
+ * `fitness` (-1..1, see lib/fitness.ts) reshapes the body: below 0 the torso, hips and limbs
  * round out and laps get slower with longer breathers; above 0 the shoulders broaden, the waist
  * narrows and laps get quicker.
  */
@@ -764,14 +764,6 @@ function buildRunner(p: Props) {
   head.position.y = 0.85;
   body.add(head);
   head.add(mesh(lathe(HEAD_PROFILE, 0.92, 40), skin, 0, 0, 0));
-  if (heft > 0.2) {
-    // round cheeks
-    for (const sx of [-1, 1]) {
-      const cheek = mesh(new THREE.SphereGeometry(0.11, 16, 12), skin, sx * 0.3, 0.24, 0.36);
-      cheek.scale.set(0.6 + 0.5 * heft, 0.55 + 0.4 * heft, 0.5 + 0.3 * heft);
-      head.add(cheek);
-    }
-  }
   // long hair falls over the ears, so they are hidden then
   if (L.hair !== 'long') for (const sx of [-1, 1]) head.add(mesh(new THREE.SphereGeometry(0.125, 14, 10), skin, sx * 0.52, 0.44, -0.02));
   // subtle nose for clear 3D side-profile silhouette

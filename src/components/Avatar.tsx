@@ -169,13 +169,6 @@ export function Avatar({ layers, size = 160, kit, kitTrim, mood = 'happy', anima
         <G clipPath={clip('head')}>
           <Rect x={80} y={8} width={16} height={70} fill={skin.s} opacity={0.55} />
         </G>
-        {heft > 0.2 ? (
-          // round cheeks puff out past the jaw
-          <G>
-            <Ellipse cx={31} cy={60} rx={4 + 4 * heft} ry={5 + 4 * heft} fill={skin.c} />
-            <Ellipse cx={89} cy={60} rx={4 + 4 * heft} ry={5 + 4 * heft} fill={skin.s} />
-          </G>
-        ) : null}
         <Face eyes={L.eyes} mood={mood} brow={hair.d} blink={blink} />
         <FrontHair style={L.hair} h={hair} sway={sway} />
         <Headwear kind={L.headwear} j={jacket} trim={trim} />
