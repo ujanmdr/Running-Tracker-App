@@ -1,6 +1,6 @@
 /**
  * Home header: the runner's world (the pixel-art city and track, or the saved 3D stadium on web),
- * a greeting on a coral banner with the runner's portrait, and a small top bar.
+ * and a small top bar.
  * It fades into the page at the bottom. The 3D stage is kept in docs/3D-RUNNER.md.
  */
 import { router } from 'expo-router';
@@ -12,10 +12,7 @@ import { colors, font } from '../lib/theme';
 import type { Mood } from './Avatar';
 import { Glyph } from './glyphs';
 import { ProfileAvatar } from './ProfileAvatar';
-import { PixelSprite } from './pixel/PixelSprite';
 import { PixelScene } from './pixel/PixelScene';
-import { SheetRunner } from './pixel/SheetRunner';
-import { item, resolve } from '../avatar/catalog';
 import { Stage3D } from './Stage3D';
 import { setRunnerStyle, useRunnerStyle } from '../lib/runnerStyle';
 
@@ -54,35 +51,6 @@ export function HomeHero({ firstName, level, xp, chip, layers, kit, kitTrim, moo
         </View>
       </View>
 
-      {/* pixel mode: a slanted coral banner with the runner's portrait behind the greeting */}
-      {px ? (
-        <View style={s.banner} pointerEvents="none">
-          <View style={s.bannerSlab} />
-          <View style={s.portrait}>
-            {style === 'pixel' ? (
-              <PixelSprite input={{ layers, kit, kitTrim, fitness }} size={88} crop="portrait" />
-            ) : (
-              <SheetRunner frame={24} scale={88 / 112} crop={[37, 4, 112, 112]} kit={kit ?? item(resolve(layers).kit, 'kit').value!} />
-            )}
-          </View>
-        </View>
-      ) : null}
-
-      {/* energetic sports headline: heavy condensed caps (Anton), name in the accent colour */}
-      <Text style={[s.title, px && s.titlePx]} {...sportTag}>
-        {firstName && firstName.toLowerCase() !== 'demo' ? (
-          <>
-            TIME TO RUN,{'\n'}
-            <Text style={[s.titleName, px && s.titleNamePx]} {...sportTag}>{firstName.toUpperCase()}!</Text>
-          </>
-        ) : (
-          <>
-            TIME TO{'\n'}
-            <Text style={[s.titleName, px && s.titleNamePx]} {...sportTag}>RUN!</Text>
-          </>
-        )}
-      </Text>
-
       {/* compare the runners (web, wide screens; the editor has the switch too) */}
       {web && width >= 520 ? (
         <View style={[s.switch, px && { bottom: 46 }]}>
@@ -103,9 +71,6 @@ export function HomeHero({ firstName, level, xp, chip, layers, kit, kitTrim, moo
   );
 }
 
-// web: marks text for the sports headline font (react-native-web renders dataSet as data-* attributes)
-const sportTag = { dataSet: { font: 'sport' } } as object;
-
 const s = StyleSheet.create({
   wrap: { height: 440, paddingHorizontal: 20, paddingTop: 12, overflow: 'hidden' },
   fade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 90 },
@@ -117,17 +82,7 @@ const s = StyleSheet.create({
   round: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF14',
     borderWidth: 1, borderColor: '#FFFFFF1F' },
   dot: { position: 'absolute', top: 9, right: 10, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent, borderWidth: 1.5, borderColor: '#1A1C24' },
-  title: { color: colors.ink, fontSize: 66, lineHeight: 70, marginTop: 18, letterSpacing: 0.7, ...font.sport,
-    textShadowColor: 'rgba(0,0,0,0.55)', textShadowOffset: { width: 0, height: 3 }, textShadowRadius: 10 },
-  titleName: { color: colors.green },
   onLight: { backgroundColor: '#163A36D9', borderColor: '#FFFFFF33' },
-  banner: { position: 'absolute', left: -40, right: 0, top: 76, height: 140 },
-  bannerSlab: { position: 'absolute', left: 0, top: 6, height: 130, width: '82%', maxWidth: 560, backgroundColor: '#EE6B5B',
-    transform: [{ skewX: '-16deg' }], borderBottomWidth: 6, borderBottomColor: '#C9503F' },
-  portrait: { position: 'absolute', left: 300, top: 18, width: 96, height: 96, borderRadius: 8, overflow: 'hidden',
-    backgroundColor: '#F6E7C3', borderWidth: 4, borderColor: '#1E2E2D', alignItems: 'center', justifyContent: 'center' },
-  titlePx: { textShadowColor: 'rgba(80,20,10,0.55)', textShadowOffset: { width: 3, height: 3 }, textShadowRadius: 0 },
-  titleNamePx: { color: '#FFE9A8' },
   switch: { position: 'absolute', right: 20, bottom: 70, flexDirection: 'row', padding: 3, gap: 2, borderRadius: 999,
     backgroundColor: '#163A36D9', borderWidth: 1, borderColor: '#FFFFFF33' },
   switchBtn: { paddingHorizontal: 12, height: 32, borderRadius: 999, justifyContent: 'center' },
