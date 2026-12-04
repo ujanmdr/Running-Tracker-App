@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Platform, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import MapView, { Marker, Polyline, UrlTile } from 'react-native-maps';
+import Svg, { Circle, Path, Line } from 'react-native-svg';
 import { MAPBOX_TOKEN } from '../lib/config';
 import { colors } from '../lib/theme';
 
@@ -15,9 +16,50 @@ const MAPBOX_TILES = MAPBOX_TOKEN
  * Draws one or more route lines (a run can have pause gaps, so it's a list of lines).
  * follow = keep the camera on the last point (live recording).
  */
-export function RouteMap({ lines, color = colors.trackRed, style, follow, interactive = true, markers = true }: {
+type Props = {
   lines: Coord[][]; color?: string; style?: StyleProp<ViewStyle>; follow?: boolean; interactive?: boolean; markers?: boolean;
-}) {
+};
+
+export function RouteMap(props: Props) {
+  // Google Maps on Android needs an API key we don't have yet, and MapView crashes without it,
+  // so Android draws the route on its own instead of on map tiles.
+  if (Platform.OS === 'android') return <RouteSketch {...props} />;
+  return <NativeMap {...props} />;
+}
+
+/** route drawn as a line on a dark grid, scaled to fit (no map tiles needed) */
+function RouteSketch({ lines, color = colors.trackRed, style, follow, markers = true }: Props) {
+  const W = 320, H = 260, pad = 24;
+  const all = lines.flat();
+  const lat0 = all.length ? all.reduce((a, c) => a + c.latitude, 0) / all.length : 0;
+  const kx = Math.cos((lat0 * Math.PI) / 180);
+  const xs = all.map((c) => c.longitude * kx), ys = all.map((c) => -c.latitude);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const span = Math.max(maxX - minX, maxY - minY, 1e-6);
+  const sc = Math.min(W - pad * 2, H - pad * 2) / span;
+  const ox = (W - (maxX - minX) * sc) / 2, oy = (H - (maxY - minY) * sc) / 2;
+  const pt = (c: Coord) => [ox + (c.longitude * kx - minX) * sc, oy + (-c.latitude - minY) * sc];
+  const first = all[0], last = all[all.length - 1];
+  const grid = [];
+  for (let x = 0; x <= W; x += 32) grid.push(<Line key={'x' + x} x1={x} y1={0} x2={x} y2={H} stroke="#FFFFFF0D" strokeWidth={1} />);
+  for (let y = 0; y <= H; y += 32) grid.push(<Line key={'y' + y} x1={0} y1={y} x2={W} y2={y} stroke="#FFFFFF0D" strokeWidth={1} />);
+  return (
+    <View style={[styles.wrap, styles.sketch, style]}>
+      <Svg width="100%" height="100%" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet">
+        {grid}
+        {lines.filter((l) => l.length > 1).map((l, i) => (
+          <Path key={i} d={l.map((c, j) => `${j ? 'L' : 'M'}${pt(c).join(' ')}`).join(' ')}
+            stroke={color} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+        ))}
+        {markers && first ? <Circle cx={pt(first)[0]} cy={pt(first)[1]} r={6} fill={colors.accent} /> : null}
+        {last && (follow || (markers && all.length > 1)) ? <Circle cx={pt(last)[0]} cy={pt(last)[1]} r={6} fill={follow ? colors.lavender : colors.trackRed} stroke="#fff" strokeWidth={2} /> : null}
+      </Svg>
+      {all.length < 2 ? <Text style={styles.empty}>{follow ? 'Your route will appear here' : 'No route recorded'}</Text> : null}
+    </View>
+  );
+}
+
+function NativeMap({ lines, color = colors.trackRed, style, follow, interactive = true, markers = true }: Props) {
   const ref = useRef<MapView>(null);
   const all = lines.flat();
   const first = all[0];
@@ -84,5 +126,7 @@ export function geojsonToLines(g: { type: string; coordinates: unknown } | null 
 
 const styles = StyleSheet.create({
   wrap: { height: 260, borderRadius: 16, overflow: 'hidden', backgroundColor: '#DDE3E8' },
+  sketch: { backgroundColor: '#1B1626', borderWidth: 1, borderColor: colors.border },
+  empty: { position: 'absolute', alignSelf: 'center', top: '45%', color: colors.muted, fontSize: 13 },
   attr: { position: 'absolute', right: 6, bottom: 4, fontSize: 9, color: '#333', backgroundColor: '#FFFFFFAA', paddingHorizontal: 4 },
 });
