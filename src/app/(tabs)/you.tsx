@@ -3,10 +3,15 @@ import { router } from 'expo-router';
 import React from 'react';
 import { Alert, Switch, Text, View } from 'react-native';
 import { levelProgress } from '../../avatar/catalog';
-import { Avatar } from '../../components/Avatar';
+import * as ImagePicker from 'expo-image-picker';
+import { ProfileAvatar } from '../../components/ProfileAvatar';
+import { base64ToArrayBuffer } from '../../components/SquadForm';
+import { FitnessCard } from '../../components/FitnessCard';
 import { RunRow } from '../../components/RunRow';
 import { Body, Button, Card, Chip, Empty, H1, H2, Label, Row, Screen } from '../../components/ui';
-import { keys, useMe, useMyRuns, useMySquad, useRegions } from '../../lib/api';
+import { keys, profilePhoto, useFitness, useMe, useMyRuns, useMySquad, useRegions } from '../../lib/api';
+import { isDemo } from '../../lib/config';
+import { MAX_REST_DAYS, WEEKDAYS } from '../../lib/fitness';
 import { rpc, supabase } from '../../lib/supabase';
 import { colors } from '../../lib/theme';
 
@@ -15,6 +20,7 @@ export default function You() {
   const runs = useMyRuns(5);
   const squad = useMySquad();
   const regions = useRegions();
+  const fitness = useFitness();
   const qc = useQueryClient();
   const p = me.data?.profile;
   const a = me.data?.avatar;
@@ -36,6 +42,58 @@ export default function You() {
     ]);
   }
 
+  async function fitnessCall(fn: string, args?: Record<string, unknown>) {
+    try {
+      await rpc(fn, args);
+    } catch (e) {
+      Alert.alert('Could not change that', e instanceof Error ? e.message : String(e));
+    }
+    await qc.invalidateQueries();
+  }
+
+  async function pickPhoto() {
+    if (!p) return;
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.6, base64: true,
+    });
+    const img = res.canceled ? null : res.assets[0];
+    if (!img?.base64) return;
+    const mime = img.mimeType ?? 'image/jpeg';
+    const path = `${p.id}/photo-${Date.now()}.${mime.includes('png') ? 'png' : 'jpg'}`;
+    const { error } = await supabase.storage.from('profile-photos').upload(path, base64ToArrayBuffer(img.base64), { contentType: mime, upsert: true });
+    if (error) { Alert.alert('Upload failed', error.message); return; }
+    await rpc('set_profile_photo', { p_path: path });
+    await qc.invalidateQueries();
+  }
+
+  async function removePhoto() {
+    await rpc('set_profile_photo', { p_path: null });
+    await qc.invalidateQueries();
+  }
+
+  function toggleRestDay(d: number) {
+    const cur = fitness.data?.rest_days ?? [];
+    const next = cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d];
+    if (next.length > MAX_REST_DAYS) {
+      Alert.alert('Two rest days max', 'Untick one of your rest days first.');
+      return;
+    }
+    fitnessCall('set_rest_days', { p_days: next });
+  }
+
+  function startPause() {
+    const left = fitness.data?.pause_days_left ?? 0;
+    const opts = [3, 7, 14].filter((n) => n <= left);
+    if (!opts.length) {
+      Alert.alert('No pause days left', 'You can pause for up to 21 days in any 8 weeks.');
+      return;
+    }
+    Alert.alert('Pause my form', `Injured or ill? Your runner's form freezes until you're back. ${left} days left in the last 8 weeks. Logging a run ends the pause.`, [
+      ...opts.map((n) => ({ text: `${n} days`, onPress: () => fitnessCall('start_fitness_pause', { p_days: n }) })),
+      { text: 'Cancel', style: 'cancel' as const },
+    ]);
+  }
+
   async function admin(fn: 'start_seasons' | 'finalize_due_weeks') {
     try {
       const n = await rpc<number>(fn, fn === 'start_seasons' ? { p_start_now: true } : {});
@@ -49,14 +107,46 @@ export default function You() {
   return (
     <Screen>
       <Row style={{ gap: 12 }}>
-        <Avatar layers={a?.layers} size={96} kit={squad.data?.squad.primary_color} kitTrim={squad.data?.squad.secondary_color} />
+        <ProfileAvatar size={96} photoUrl={profilePhoto(p)} layers={a?.layers} kit={squad.data?.squad.primary_color}
+          kitTrim={squad.data?.squad.secondary_color} fitness={fitness.data?.fitness ?? 0} />
         <View style={{ flex: 1, gap: 4 }}>
           <H1 style={{ fontSize: 26 }}>{p?.display_name ?? p?.handle}</H1>
           <Body muted>@{p?.handle} · Level {prog.level} · {a?.xp ?? 0} XP</Body>
           <Body muted>Home: {regions.data ? `${regions.data.city}, ${regions.data.country}` : '–'}</Body>
           <Button title="Edit runner" variant="secondary" onPress={() => router.push('/avatar')} />
+          <Row>
+            <Button title={p?.photo_path ? 'Change photo' : 'Add photo'} variant="ghost" onPress={pickPhoto} />
+            {p?.photo_path ? <Button title="Remove photo" variant="ghost" onPress={removePhoto} /> : null}
+          </Row>
         </View>
       </Row>
+
+      {fitness.data ? (
+        <Card>
+          <FitnessCard data={fitness.data} />
+          <Body muted>
+            Two days off are free. After that your runner gets Lazy (runs earn 90% for your squad), and after about a week
+            off, Couch mode (80%). One or two runs bring you back to Race ready.
+          </Body>
+          <Label>Rest days (don&apos;t count as days off)</Label>
+          <Row style={{ flexWrap: 'wrap' }}>
+            {WEEKDAYS.map((d, i) => (
+              <Chip key={d} label={d} selected={fitness.data!.rest_days.includes(i)} onPress={() => toggleRestDay(i)} />
+            ))}
+          </Row>
+          {fitness.data.pause ? (
+            <Button title="End pause" variant="secondary" onPress={() => fitnessCall('end_fitness_pause')} />
+          ) : (
+            <Button title="Injured or ill? Pause my form" variant="secondary" onPress={startPause} />
+          )}
+          {isDemo ? (
+            <Row>
+              <Button title="Demo: skip 3 days" variant="ghost" onPress={() => fitnessCall('demo_skip_days', { p_days: 3 })} />
+              <Button title="Skip a week" variant="ghost" onPress={() => fitnessCall('demo_skip_days', { p_days: 7 })} />
+            </Row>
+          ) : null}
+        </Card>
+      ) : null}
 
       <Card style={{ gap: 0 }}>
         <Row style={{ justifyContent: 'space-between' }}>

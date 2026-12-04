@@ -4,11 +4,12 @@ import { router } from 'expo-router';
 import React from 'react';
 import { Alert, Share, Text, View } from 'react-native';
 import { RankMedal } from '../../components/game';
-import { Avatar } from '../../components/Avatar';
+import { FitnessTag } from '../../components/FitnessCard';
+import { ProfileAvatar } from '../../components/ProfileAvatar';
 import { Badge } from '../../components/Badge';
 import { MatchCard } from '../../components/MatchCard';
 import { Body, Button, Card, Empty, H1, H2, Label, Loading, Row, Screen } from '../../components/ui';
-import { squadLogo, useMatch, useMe, useMySquad, useSquadMembers } from '../../lib/api';
+import { profilePhoto, squadLogo, useMatch, useMe, useMySquad, useSquadMembers } from '../../lib/api';
 import { rpc } from '../../lib/supabase';
 import { colors } from '../../lib/theme';
 
@@ -82,12 +83,14 @@ export default function SquadTab() {
         {members.data?.map((m, i) => (
           <Row key={m.user_id} style={{ paddingVertical: 6, borderTopWidth: 1, borderColor: colors.line }}>
             <RankMedal rank={i + 1} size={26} />
-            <Avatar size={36} layers={m.layers} kit={squad.primary_color} kitTrim={squad.secondary_color} />
+            <ProfileAvatar size={40} photoUrl={profilePhoto(m)} layers={m.layers} kit={squad.primary_color} kitTrim={squad.secondary_color}
+              fitness={m.fitness ?? 0} />
             <View style={{ flex: 1 }}>
               <Text style={{ fontWeight: '800', color: colors.ink }}>
                 {m.display_name ?? m.handle}{m.user_id === me.data?.profile.id ? ' (you)' : ''}{m.user_id === squad.captain_id ? ' ©' : ''}
               </Text>
               <Text style={{ color: colors.muted }}>{Number(m.km).toFixed(1)} km · {m.run_days} run day{m.run_days === 1 ? '' : 's'}</Text>
+              <FitnessTag fitness={m.fitness} paused={m.paused} />
             </View>
             <View style={{ alignItems: 'flex-end' }}>
               <Text style={{ fontWeight: '900', color: m.counts ? colors.ink : colors.muted }}>{m.points + m.bonus}</Text>

@@ -10,7 +10,7 @@ import { colors } from '../lib/theme';
 import { BadgeEditor } from './BadgeEditor';
 import { Body, Button, Card, Chip, ErrorText, H2, Input, Label, Row, Screen } from './ui';
 
-function base64ToArrayBuffer(b64: string): ArrayBuffer {
+export function base64ToArrayBuffer(b64: string): ArrayBuffer {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
