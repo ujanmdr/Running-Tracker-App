@@ -10,6 +10,7 @@ export function Stage3D(_props: {
   mood: Mood;
   variant?: 'stadium' | 'turntable';
   style?: StyleProp<ViewStyle>;
+  fitness?: number;
 }) {
   return null;
 }

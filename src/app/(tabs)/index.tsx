@@ -5,12 +5,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { levelProgress } from '../../avatar/catalog';
 import { type Mood } from '../../components/Avatar';
 import { Mission, XPBar } from '../../components/game';
+import { FitnessCard } from '../../components/FitnessCard';
 import { Badge, Glyph, type GlyphName } from '../../components/glyphs';
 import { HomeHero } from '../../components/HomeHero';
 import { MatchCard } from '../../components/MatchCard';
 import { RunRow } from '../../components/RunRow';
 import { Body, Card, H2, Row, Tile, pageTag } from '../../components/ui';
-import { useDivision, useMatch, useMe, useMyRuns, useMySquad, useRefreshAll, useWeek } from '../../lib/api';
+import { useDivision, useFitness, useMatch, useMe, useMyRuns, useMySquad, useRefreshAll, useWeek } from '../../lib/api';
 import { distance, duration, pace } from '../../lib/format';
 import { colors, font } from '../../lib/theme';
 import { pendingRuns } from '../../tracking/queue';
@@ -24,6 +25,7 @@ export default function Home() {
   const match = useMatch();
   const runs = useMyRuns(20);
   const division = useDivision();
+  const fitness = useFitness();
   const refreshAll = useRefreshAll();
   const [refreshing, setRefreshing] = useState(false);
   const [pending, setPending] = useState(0);
@@ -78,7 +80,7 @@ export default function Home() {
             firstName={firstName} level={prog.level} xp={a?.xp ?? 0}
             chip={`${w?.run_days ?? 0} of ${w?.consistency_days ?? 3} run days this week`}
             layers={a?.layers} kit={squad.data?.squad.primary_color} kitTrim={squad.data?.squad.secondary_color}
-            mood={mood} alerts={missions.length - missionsDone}
+            mood={mood} alerts={missions.length - missionsDone} fitness={fitness.data?.fitness ?? 0}
           />
 
           <View style={{ paddingHorizontal: 20, gap: 16, marginTop: -26 }}>
@@ -120,6 +122,12 @@ export default function Home() {
                 </View>
               </Row>
             </Card>
+
+            {fitness.data ? (
+              <Pressable accessibilityRole="button" onPress={() => router.navigate('/you')}>
+                <Card><FitnessCard data={fitness.data} compact /></Card>
+              </Pressable>
+            ) : null}
 
             {/* three tinted tiles */}
             <Row gap={10} style={{ alignItems: 'stretch' }}>

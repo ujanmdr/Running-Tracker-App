@@ -27,6 +27,10 @@ export type RunResult = {
   total_xp?: number;
   flags?: { rule: string; detail: string; severity: string }[];
   duplicate?: boolean;
+  form_mult?: number;
+  comeback?: boolean;
+  fitness_before?: number;
+  fitness_after?: number;
 };
 
 const KEY = 'runQueue.v1';

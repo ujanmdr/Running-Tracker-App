@@ -15,12 +15,13 @@ import { Stage3D } from './Stage3D';
 
 const web = Platform.OS === 'web';
 
-export function HomeHero({ firstName, level, xp, chip, layers, kit, kitTrim, mood, alerts }: {
+export function HomeHero({ firstName, level, xp, chip, layers, kit, kitTrim, mood, alerts, fitness = 0 }: {
   firstName: string; level: number; xp: number; chip: string; layers?: Layers | null; kit?: string; kitTrim?: string; mood: Mood; alerts: number;
+  fitness?: number;
 }) {
   return (
     <View style={s.wrap}>
-      {web ? <Stage3D layers={layers} kit={kit} kitTrim={kitTrim} mood={mood} /> : <Scene />}
+      {web ? <Stage3D layers={layers} kit={kit} kitTrim={kitTrim} mood={mood} fitness={fitness} /> : <Scene />}
       <LinearGradient colors={[`${colors.bg}00`, colors.bg]} style={s.fade} pointerEvents="none" />
       <LinearGradient colors={[`${colors.bg}B3`, `${colors.bg}00`]} style={s.topFade} pointerEvents="none" />
 
@@ -36,7 +37,7 @@ export function HomeHero({ firstName, level, xp, chip, layers, kit, kitTrim, moo
             {alerts > 0 ? <View style={s.dot} /> : null}
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Your runner" onPress={() => router.navigate('/you')} style={[s.round, { overflow: 'hidden' }]}>
-            <View style={{ marginTop: 22 }}><Avatar layers={layers} size={44} kit={kit} kitTrim={kitTrim} /></View>
+            <View style={{ marginTop: 22 }}><Avatar layers={layers} size={44} kit={kit} kitTrim={kitTrim} fitness={fitness} /></View>
           </Pressable>
         </View>
       </View>
@@ -59,7 +60,7 @@ export function HomeHero({ firstName, level, xp, chip, layers, kit, kitTrim, moo
       {/* runner on the track (the 3D stage draws its own runner on web) */}
       {web ? null : (
         <View style={s.runner} pointerEvents="none">
-          <Avatar layers={layers} size={150} mood={mood} kit={kit} kitTrim={kitTrim} animate />
+          <Avatar layers={layers} size={150} mood={mood} kit={kit} kitTrim={kitTrim} fitness={fitness} animate />
         </View>
       )}
 

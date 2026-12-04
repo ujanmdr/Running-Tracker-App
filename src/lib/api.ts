@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import type { Layers } from '../avatar/catalog';
+import type { MyFitness } from './fitness';
 import { logoUrl, rpc, supabase } from './supabase';
 
 // ---------- types ----------
@@ -20,6 +21,7 @@ export type Run = {
   id: string; user_id: string; squad_id: string | null; started_at: string; ended_at: string; duration_s: number;
   moving_s: number; verified_m: number; league_m: number; points: number; xp: number; steps: number | null;
   status: 'pending' | 'ok' | 'flagged' | 'rejected'; city_id: number | null;
+  form_mult?: number; // fitness points multiplier this run scored at (1 = full points)
 };
 export type SquadSide = { id: string; name: string; badge: Record<string, unknown>; primary_color: string; secondary_color: string; score: number };
 export type Match =
@@ -39,7 +41,8 @@ export type Regions = { city_id: number; city: string; province_id: number; prov
 export type BoardRow = { rank: number; id: string; name: string; sub: string | null; km: number; points: number;
   badge: Record<string, unknown> | null; primary_color: string | null; secondary_color: string | null; is_me: boolean };
 export type Week = { week_start: string; km: number; points: number; bonus: number; run_days: number; consistency_days: number; xp: number; level: number };
-export type Member = { user_id: string; handle: string; display_name: string; km: number; points: number; bonus: number; run_days: number; counts: boolean; layers: Layers | null };
+export type Member = { user_id: string; handle: string; display_name: string; km: number; points: number; bonus: number; run_days: number; counts: boolean; layers: Layers | null;
+  fitness?: number | null; paused?: boolean };
 
 // ---------- auth ----------
 export function useSession() {
@@ -73,6 +76,7 @@ export const keys = {
   week: ['week'] as const,
   division: ['division'] as const,
   regions: ['regions'] as const,
+  fitness: ['fitness'] as const,
 };
 
 export function useMe(enabled = true) {
@@ -143,6 +147,10 @@ export function useMatch() {
 }
 export function useWeek() {
   return useQuery({ queryKey: keys.week, queryFn: () => rpc<Week>('my_week') });
+}
+/** Your fitness right now (see lib/fitness.ts): tier, the multiplier your next run scores at, rest days and pause. */
+export function useFitness() {
+  return useQuery({ queryKey: keys.fitness, queryFn: () => rpc<MyFitness>('my_fitness') });
 }
 export function useDivision() {
   return useQuery({ queryKey: keys.division, queryFn: () => rpc<DivisionInfo>('my_division') });

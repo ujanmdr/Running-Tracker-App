@@ -48,9 +48,12 @@ const INK = '#2A2230';
  * right side. Same layers/props as before, so the builder, squad kit colours and moods all still work.
  *
  * `animate` turns on a gentle idle loop: breathing, blinking, a slight head tilt, arm and hair sway.
+ *
+ * `fitness` (-1..1, see lib/fitness.ts) reshapes the body smoothly: below 0 the runner gets rounder
+ * and sleepier, above 0 the shoulders broaden and the waist narrows. 0 is the builder's look.
  */
-export function Avatar({ layers, size = 160, kit, kitTrim, mood = 'happy', animate = false }: {
-  layers?: Layers | null; size?: number; kit?: string; kitTrim?: string; mood?: Mood; animate?: boolean;
+export function Avatar({ layers, size = 160, kit, kitTrim, mood = 'happy', animate = false, fitness = 0 }: {
+  layers?: Layers | null; size?: number; kit?: string; kitTrim?: string; mood?: Mood; animate?: boolean; fitness?: number;
 }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const cid = (n: string) => `${uid}${n}`;
@@ -65,26 +68,36 @@ export function Avatar({ layers, size = 160, kit, kitTrim, mood = 'happy', anima
   const trim = kitTrim ?? '#F4EFE6';
   const shorts = tone('#2E3440', -0.25);
 
+  const heft = Math.min(1, Math.max(0, -fitness));
+  const fit = Math.min(1, Math.max(0, fitness));
+  const body = torsoShape(heft, fit);
+  const armOut = (body.wT - 44) / 2;
+  const armW = 9.5 + 3 * heft + 1.2 * fit;
+  const hipSx = 1 + 0.28 * heft;
+  const legSx = 1 + 0.22 * heft + 0.1 * fit;
+
   const a = animate ? 1 : 0;
-  const breathe = a * (Math.sin((t * TAU) / 3.2) + 1) / 2;
-  const bodyY = -breathe * 1.2;
+  // out of shape: slower, deeper breaths
+  const breathe = a * (Math.sin((t * TAU) / (3.2 * (1 + 0.4 * heft))) + 1) / 2;
+  const bodyY = -breathe * (1.2 + 1.6 * heft);
   const tilt = a * Math.sin((t * TAU) / 4.8) * 1.8;
   const sway = a * Math.sin((t * TAU) / 4.8 - 0.9) * 3;
   const armL = a * Math.sin((t * TAU) / 3.2 + 1) * 4;
   const armR = a * (mood === 'happy' ? Math.sin((t * TAU) / 1.6) * 7 - 4 : -Math.sin((t * TAU) / 3.2 + 1) * 4);
   const bp = t % 3.8;
-  const blink = a && bp > 3.64 ? Math.max(0.1, Math.abs(bp - 3.72) / 0.08) : 1;
+  const sleepy = 1 - 0.65 * Math.min(1, Math.max(0, (heft - 0.5) * 2)); // eyelids droop in couch mode and beyond
+  const blink = Math.min(sleepy, a && bp > 3.64 ? Math.max(0.1, Math.abs(bp - 3.72) / 0.08) : 1);
   const headT = `translate(0 ${bodyY}) rotate(${tilt} 60 72)`;
 
   return (
     <Svg width={size} height={size * (178 / 120)} viewBox="0 -8 120 178" accessibilityLabel="Runner avatar">
       <Defs>
         <ClipPath id={cid('head')}><Rect x={27} y={12} width={66} height={60} rx={22} /></ClipPath>
-        <ClipPath id={cid('torso')}><Rect x={38} y={70} width={44} height={44} rx={11} /></ClipPath>
+        <ClipPath id={cid('torso')}><Path d={body.d} /></ClipPath>
       </Defs>
 
       {/* ground shadow */}
-      <Ellipse cx={60} cy={164} rx={28 - breathe} ry={4} fill="#000" opacity={0.2} />
+      <Ellipse cx={60} cy={164} rx={28 + 7 * heft - breathe} ry={4} fill="#000" opacity={0.2} />
 
       {/* hair that sits behind the head */}
       <G transform={headT}>
@@ -92,10 +105,14 @@ export function Avatar({ layers, size = 160, kit, kitTrim, mood = 'happy', anima
       </G>
 
       {/* legs: tapered, rounded at the ankle, with light wraps */}
-      <Path d="M44.5 124 Q50.5 122 56.5 124 L55.6 154 Q50.5 156.5 45.4 154 Z" fill={skin.c} />
-      <Path d="M63.5 124 Q69.5 122 75.5 124 L74.6 154 Q69.5 156.5 64.4 154 Z" fill={skin.s} />
-      <Path d="M45 140 H56 L55.8 147 H45.2 Z" fill="#E9E3D8" />
-      <Path d="M64 140 H75 L74.8 147 H64.2 Z" fill="#CFC8BC" />
+      <G transform={hScale(50.5, legSx)}>
+        <Path d="M44.5 124 Q50.5 122 56.5 124 L55.6 154 Q50.5 156.5 45.4 154 Z" fill={skin.c} />
+        <Path d="M45 140 H56 L55.8 147 H45.2 Z" fill="#E9E3D8" />
+      </G>
+      <G transform={hScale(69.5, legSx)}>
+        <Path d="M63.5 124 Q69.5 122 75.5 124 L74.6 154 Q69.5 156.5 64.4 154 Z" fill={skin.s} />
+        <Path d="M64 140 H75 L74.8 147 H64.2 Z" fill="#CFC8BC" />
+      </G>
       {/* shoes */}
       <Rect x={41} y={151} width={18.5} height={11} rx={5.5} fill={shoe.c} />
       <Rect x={60.5} y={151} width={18.5} height={11} rx={5.5} fill={shoe.s} />
@@ -103,31 +120,41 @@ export function Avatar({ layers, size = 160, kit, kitTrim, mood = 'happy', anima
       <Rect x={60.5} y={159} width={18.5} height={3.5} rx={1.75} fill={shoe.d} />
 
       {/* shorts, slightly flared */}
-      <Path d="M40 108 H80 L82.5 126 Q72 129 62 127 L60 120 L58 127 Q48 129 37.5 126 Z" fill={shorts.c} />
-      <Path d="M60 108 H80 L82.5 126 Q72 129 62 127 L60 120 Z" fill={shorts.s} />
+      <G transform={hScale(60, hipSx)}>
+        <Path d="M40 108 H80 L82.5 126 Q72 129 62 127 L60 120 L58 127 Q48 129 37.5 126 Z" fill={shorts.c} />
+        <Path d="M60 108 H80 L82.5 126 Q72 129 62 127 L60 120 Z" fill={shorts.s} />
+      </G>
 
       <G transform={`translate(0 ${bodyY})`}>
         {/* arms: sleeve, forearm and hand are one flat colour run, so they read as one smooth limb */}
-        <G transform={`rotate(${armL} 40 76)`}>
-          <Path d="M36.5 82 Q34 99 34.6 114" stroke={skin.c} strokeWidth={9.5} strokeLinecap="round" fill="none" />
+        <G transform={`translate(${-armOut} 0) rotate(${armL} 40 76)`}>
+          <Path d="M36.5 82 Q34 99 34.6 114" stroke={skin.c} strokeWidth={armW} strokeLinecap="round" fill="none" />
           <Ellipse cx={34.6} cy={116} rx={5.6} ry={6.6} fill={skin.c} />
           <Path d="M44 71 Q33 72 31 85 L30.5 97 Q36 100 41.5 98 L44 82 Z" fill={jacket.c} />
           <Path d="M30.8 96.4 Q36 99.4 41.6 97.4" stroke={trim} strokeWidth={3} strokeLinecap="round" fill="none" />
         </G>
-        <G transform={`rotate(${armR} 80 76)`}>
-          <Path d="M83.5 82 Q86 99 85.4 114" stroke={skin.s} strokeWidth={9.5} strokeLinecap="round" fill="none" />
+        <G transform={`translate(${armOut} 0) rotate(${armR} 80 76)`}>
+          <Path d="M83.5 82 Q86 99 85.4 114" stroke={skin.s} strokeWidth={armW} strokeLinecap="round" fill="none" />
           <Ellipse cx={85.4} cy={116} rx={5.6} ry={6.6} fill={skin.s} />
           <Path d="M76 71 Q87 72 89 85 L89.5 97 Q84 100 78.5 98 L76 82 Z" fill={jacket.s} />
           <Path d="M89.2 96.4 Q84 99.4 78.4 97.4" stroke={shade(trim, -0.15)} strokeWidth={3} strokeLinecap="round" fill="none" />
         </G>
 
         {/* jacket: flat colour, hard shadow block on the right, collar, zip and a chest stripe */}
-        <Rect x={38} y={70} width={44} height={44} rx={11} fill={jacket.c} />
+        <Path d={body.d} fill={jacket.c} />
         <G clipPath={clip('torso')}>
-          <Rect x={63} y={66} width={24} height={52} fill={jacket.s} />
-          <Rect x={36} y={89} width={48} height={4.5} fill={trim} />
-          <Rect x={63} y={89} width={24} height={4.5} fill={shade(trim, -0.15)} />
-          <Rect x={36} y={106} width={48} height={10} fill={jacket.d} opacity={0.55} />
+          <Rect x={63} y={66} width={34} height={52} fill={jacket.s} />
+          <Rect x={24} y={89} width={72} height={4.5} fill={trim} />
+          <Rect x={63} y={89} width={34} height={4.5} fill={shade(trim, -0.15)} />
+          <Rect x={24} y={106} width={72} height={10} fill={jacket.d} opacity={0.55} />
+          {heft > 0.25 ? (
+            <Path d={`M${60 - body.wB / 2 + 5} 103 Q60 ${108 + 5 * heft} ${60 + body.wB / 2 - 5} 103`}
+              stroke={jacket.d} strokeWidth={1.6} fill="none" opacity={Math.min(0.7, heft)} strokeLinecap="round" />
+          ) : null}
+          {fit > 0.25 ? (
+            <Path d={`M${60 - body.wT / 2 + 3} 78 L60 ${84 + 2 * fit} L${60 + body.wT / 2 - 3} 78`}
+              stroke={jacket.d} strokeWidth={1.4} fill="none" opacity={Math.min(0.5, fit * 0.6)} strokeLinecap="round" />
+          ) : null}
         </G>
         <Path d="M49 70 H71 L65 78 H55 Z" fill={trim} />
         <Path d="M60 78 V113" stroke={jacket.d} strokeWidth={1.6} strokeLinecap="round" />
@@ -142,6 +169,13 @@ export function Avatar({ layers, size = 160, kit, kitTrim, mood = 'happy', anima
         <G clipPath={clip('head')}>
           <Rect x={80} y={8} width={16} height={70} fill={skin.s} opacity={0.55} />
         </G>
+        {heft > 0.2 ? (
+          // round cheeks puff out past the jaw
+          <G>
+            <Ellipse cx={31} cy={60} rx={4 + 4 * heft} ry={5 + 4 * heft} fill={skin.c} />
+            <Ellipse cx={89} cy={60} rx={4 + 4 * heft} ry={5 + 4 * heft} fill={skin.s} />
+          </G>
+        ) : null}
         <Face eyes={L.eyes} mood={mood} brow={hair.d} blink={blink} />
         <FrontHair style={L.hair} h={hair} sway={sway} />
         <Headwear kind={L.headwear} j={jacket} trim={trim} />
@@ -149,6 +183,30 @@ export function Avatar({ layers, size = 160, kit, kitTrim, mood = 'happy', anima
       </G>
     </Svg>
   );
+}
+
+/** Scale horizontally around x = cx (SVG transform string). */
+const hScale = (cx: number, sx: number) => `translate(${cx} 0) scale(${sx} 1) translate(${-cx} 0)`;
+
+/**
+ * The jacket outline. Fit is a 44 x 44 rounded square; heft widens it and bulges the sides,
+ * fitness broadens the shoulders and narrows the waist into a V.
+ */
+function torsoShape(heft: number, fit: number) {
+  const wT = 44 + 10 * heft + 8 * fit; // shoulders
+  const wB = 44 + 15 * heft - 8 * fit; // waist
+  const bulge = 4 * heft;
+  const r = 11 + 4 * heft;
+  const T = 70, B = 114, M = (T + B) / 2;
+  const L = (w: number) => 60 - w / 2, R = (w: number) => 60 + w / 2;
+  const side = Math.max(wT, wB) / 2 + bulge;
+  const d = [
+    `M${L(wT) + r} ${T}`, `H${R(wT) - r}`, `Q${R(wT)} ${T} ${R(wT)} ${T + r}`,
+    `Q${60 + side} ${M} ${R(wB)} ${B - r}`, `Q${R(wB)} ${B} ${R(wB) - r} ${B}`,
+    `H${L(wB) + r}`, `Q${L(wB)} ${B} ${L(wB)} ${B - r}`,
+    `Q${60 - side} ${M} ${L(wT)} ${T + r}`, `Q${L(wT)} ${T} ${L(wT) + r} ${T}`, 'Z',
+  ].join(' ');
+  return { d, wT, wB };
 }
 
 function Face({ eyes, mood, brow, blink }: { eyes: string; mood: Mood; brow: string; blink: number }) {

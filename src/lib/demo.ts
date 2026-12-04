@@ -5,6 +5,7 @@
  * Nothing here talks to a server.
  */
 import { randomLayers, levelProgress, type Layers } from '../avatar/catalog';
+import { COMEBACK_XP, MAX_REST_DAYS, computeFitness, pauseDaysLeft, type MyFitness, type Pause } from './fitness';
 
 const ME = 'demo-user';
 const STORE_KEY = 'runningLeagueDemo.v1';
@@ -15,6 +16,7 @@ type Row = Record<string, any>;
 type DB = {
   profiles: Row[]; avatars: Row[]; squads: Row[]; squad_members: Row[]; runs: Row[]; run_flags: Row[];
   privacy_zones: Row[]; routes: Record<string, number[][]>; others: Row[]; signedIn: boolean;
+  fitness_pauses?: Pause[];
 };
 
 // ---------- helpers ----------
@@ -115,6 +117,7 @@ function seedDB(): DB {
     profiles: [{
       id: ME, handle: 'demo_runner', display_name: 'Demo Runner', home_city_id: 1, birth_year: 1996, units: 'km',
       share_routes_with_squad: true, trust_score: 1, is_admin: true, onboarded: true,
+      rest_days: [], created_at: iso(now - 30 * DAY),
     }],
     avatars: [{ user_id: ME, layers: randomLayers(5), xp: totalXp, level: levelProgress(totalXp).level }],
     squads,
@@ -125,12 +128,15 @@ function seedDB(): DB {
     runs, run_flags: flags, routes,
     privacy_zones: [{ id: 'zone-1', user_id: ME, lat: CENTER.lat + 0.004, lng: CENTER.lng - 0.006, radius_m: 200 }],
     others,
+    fitness_pauses: [],
   };
 }
 
 // matemates' fixed weekly numbers (km, run days)
 const MATE_WEEK = [[18.4, 3], [12.1, 2], [22.7, 4], [6.3, 1], [15.0, 3]];
 const OPP_WEEK_PTS = 1240;
+// squadmates' fitness, one of each look: athlete, race ready, toned, out of shape, sluggish
+const MATE_FITNESS = [0.82, 0.1, 0.45, -0.3, -0.12];
 
 // ---------- persistence ----------
 let db: DB = load();
@@ -287,18 +293,53 @@ function leaderboard(args: Row) {
   return rows.sort((a, b) => b.points - a.points).map((r, i) => ({ rank: i + 1, ...r }));
 }
 
+// ---------- fitness ----------
+function fitnessState() {
+  const p = me();
+  return computeFitness({
+    runs: db.runs.filter((r) => r.user_id === ME) as never,
+    restDays: p.rest_days ?? [],
+    pauses: db.fitness_pauses ?? [],
+    joinedOn: (p.created_at ?? iso(Date.now() - 30 * DAY)).slice(0, 10),
+  });
+}
+function myFitness(): MyFitness {
+  const st = fitnessState();
+  const today = ymd(Date.now());
+  const pause = (db.fitness_pauses ?? []).find((x) => today >= x.starts_on && today <= x.ends_on) ?? null;
+  return { fitness: st.fitness, tier: st.tier.id, mult: st.mult, idle_days: st.idleDays, rest_days: me().rest_days ?? [],
+    pause, pause_days_left: pauseDaysLeft(db.fitness_pauses ?? []) };
+}
+function endPause(day: string) {
+  db.fitness_pauses = (db.fitness_pauses ?? [])
+    .filter((x) => x.starts_on < day)
+    .map((x) => (x.ends_on >= day ? { ...x, ends_on: ymd(Date.parse(day) - DAY) } : x));
+}
+/** Recompute my points from the fitness replay (the server does this in recompute_day). */
+function rescoreMine() {
+  const st = fitnessState();
+  db.runs.filter((r) => r.user_id === ME).forEach((r) => {
+    const mult = st.runMult[r.id] ?? r.form_mult ?? 1;
+    r.form_mult = mult;
+    r.points = r.status === 'ok' ? Math.floor(leaguePoints(r.verified_m) * mult) : 0;
+  });
+}
+
 function squadBreakdown(squadId: string) {
   const members = db.squad_members.filter((m) => m.squad_id === squadId && !m.left_at);
   const rows = members.map((m) => {
     if (m.user_id === ME) {
       const w = myWeek();
       return { user_id: ME, handle: me().handle, display_name: me().display_name, km: w.km, points: w.points,
-        bonus: w.bonus, run_days: w.run_days, counts: true, layers: myAvatar().layers };
+        bonus: w.bonus, run_days: w.run_days, counts: true, layers: myAvatar().layers,
+        fitness: fitnessState().fitness, paused: !!myFitness().pause };
     }
     const w = mateWeek(m.user_id);
     if (!m.layers) { m.layers = randomLayers(4); save(); }
     const name = MATES.find(([h]) => h === m.handle)?.[1] ?? m.handle;
-    return { user_id: m.user_id, handle: m.handle, display_name: name, ...w, counts: true, layers: m.layers as Layers };
+    const i = Number(String(m.user_id).split('-')[1] ?? 0);
+    return { user_id: m.user_id, handle: m.handle, display_name: name, ...w, counts: true, layers: m.layers as Layers,
+      fitness: MATE_FITNESS[i % MATE_FITNESS.length], paused: false };
   });
   rows.sort((a, b) => b.points - a.points);
   return rows.map((r, i) => ({ ...r, counts: i < 5 }));
@@ -310,6 +351,7 @@ function submitRun(p: Row) {
   const existing = db.runs.find((r) => r.id === p.id);
   if (existing) return { ...existing, duplicate: true };
   const status = m < 100 ? 'rejected' : 'ok';
+  const before = fitnessState().fitness;
   const duration = Math.max(1, Math.round((new Date(p.ended_at).getTime() - new Date(p.started_at).getTime()) / 1000));
   const run = {
     id: p.id, user_id: ME, squad_id: mySquad()?.id ?? null, started_at: p.started_at, ended_at: p.ended_at,
@@ -318,11 +360,15 @@ function submitRun(p: Row) {
   };
   db.runs.unshift(run);
   db.routes[run.id] = pts;
+  if (status === 'ok') endPause(ymd(Date.parse(p.started_at)));
+  rescoreMine();
+  const after = fitnessState().fitness;
+  const comeback = status === 'ok' && before < 0 && after >= 0;
   if (status === 'rejected') db.run_flags.push({ run_id: run.id, rule: 'too_short', detail: `${m} m verified`, severity: 'reject' });
   const a = myAvatar();
-  a.xp += run.xp; a.level = levelProgress(a.xp).level;
+  a.xp += run.xp + (comeback ? COMEBACK_XP : 0); a.level = levelProgress(a.xp).level;
   save();
-  return { ...run, level: a.level, total_xp: a.xp, flags: [] };
+  return { ...run, level: a.level, total_xp: a.xp, flags: [], comeback, fitness_before: before, fitness_after: after };
 }
 
 function makeSquad(args: Row, existing?: Row) {
@@ -371,6 +417,31 @@ const RPC: Record<string, (a: Row) => unknown> = {
   my_privacy_zones: () => db.privacy_zones.filter((z) => z.user_id === ME),
   add_privacy_zone: (a) => { db.privacy_zones.push({ id: uuid(), user_id: ME, lat: a.p_lat, lng: a.p_lng, radius_m: a.p_radius }); return null; },
   delete_my_account: () => { resetDemo(); return null; },
+  my_fitness: () => myFitness(),
+  set_rest_days: (a) => {
+    const days = [...new Set((a.p_days as number[]) ?? [])].filter((d) => d >= 0 && d <= 6).sort();
+    if (days.length > MAX_REST_DAYS) throw new Error('Pick at most 2 rest days a week.');
+    me().rest_days = days; rescoreMine(); return null;
+  },
+  start_fitness_pause: (a) => {
+    const today = ymd(Date.now());
+    if ((db.fitness_pauses ?? []).some((x) => x.ends_on >= today)) throw new Error('You already have a pause running.');
+    const left = pauseDaysLeft(db.fitness_pauses ?? []);
+    if (a.p_days < 2) throw new Error('A pause is at least 2 days.');
+    if (a.p_days > left) throw new Error(`You have ${left} pause days left in the last 8 weeks.`);
+    (db.fitness_pauses ??= []).push({ starts_on: today, ends_on: ymd(Date.now() + (a.p_days - 1) * DAY) });
+    return null;
+  },
+  end_fitness_pause: () => { endPause(ymd(Date.now())); return null; },
+  // demo only: pretend `p_days` days pass with no runs, so you can watch your runner get out of shape
+  demo_skip_days: (a) => {
+    const ms = (a.p_days as number) * DAY;
+    db.runs.filter((r) => r.user_id === ME).forEach((r) => {
+      r.started_at = iso(Date.parse(r.started_at) - ms); r.ended_at = iso(Date.parse(r.ended_at) - ms);
+    });
+    me().created_at = iso(Date.parse(me().created_at ?? iso(Date.now() - 30 * DAY)) - ms);
+    rescoreMine(); return null;
+  },
   start_seasons: () => 1,
   finalize_due_weeks: () => 3,
 };
