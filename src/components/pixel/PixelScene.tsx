@@ -31,7 +31,7 @@ const BG_FAR = 0.3;
 /** Extra size for the illustrated runner (feet stay on the path). */
 const RUNNER_ZOOM = 1.3;
 /** Camera zoom on the Home village: painting, path, effects and runner together, centred on his feet. */
-const SCENE_ZOOM = 1.2;
+const SCENE_ZOOM = 1.1;
 /** Height to draw the village at: on Home it fills the scene; in the studio the path sits at 47% height. */
 const stripH = (h: number, studio: boolean) => (studio ? (0.47 * h) / STRIP.ground : h);
 
