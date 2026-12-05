@@ -4,12 +4,15 @@ import { Platform, Text, View } from 'react-native';
 import { colors, font, glow, tabBarStyle } from '../../lib/theme';
 
 // Floating frosted pill tab bar: quiet text labels with a small dot under the active one,
-// and a glowing lime Run pill in the middle.
+// and a glowing lime Run pill in the middle. The active tab glows in the accent.
+const textGlow = Platform.OS === 'web'
+  ? ({ textShadow: `0 0 10px ${colors.accent}88` } as object)
+  : { textShadowColor: `${colors.accent}88`, textShadowRadius: 8, textShadowOffset: { width: 0, height: 0 } };
 function TabLabel({ title, focused }: { title: string; focused: boolean }) {
   return (
     <View style={{ alignItems: 'center', gap: 5 }}>
-      <Text style={{ ...font.semi, fontSize: 14, color: focused ? colors.ink : colors.muted }}>{title}</Text>
-      <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: focused ? colors.ink : 'transparent' }} />
+      <Text style={[{ ...font.semi, fontSize: 14, color: focused ? colors.accent : colors.muted }, focused && textGlow]}>{title}</Text>
+      <View style={[{ width: 4, height: 4, borderRadius: 2, backgroundColor: focused ? colors.accent : 'transparent' }, focused && glow(colors.accent, 8)]} />
     </View>
   );
 }
@@ -34,7 +37,7 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colors.ink,
+        tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.muted,
         tabBarStyle,
         tabBarIcon: () => null,

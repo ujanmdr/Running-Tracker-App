@@ -59,7 +59,7 @@ function useNow() {
 function CountdownPill({ text }: { text: string }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'center', paddingVertical: 7, paddingHorizontal: 14,
-      borderRadius: 999, backgroundColor: colors.accentSoft, borderWidth: 1, borderColor: '#C6F36B55' }}>
+      borderRadius: 999, backgroundColor: colors.accentSoft, borderWidth: 1, borderColor: colors.accentBorder }}>
       <Glyph name="clock" size={16} color={colors.accent} />
       <Text style={{ ...font.bold, fontSize: 14, color: colors.accent }}>{text}</Text>
     </View>
@@ -111,7 +111,7 @@ function RankRow({ rank, face, name, sub, value, bolt, me, zone, progress }: {
   return (
     <View accessibilityLabel={`${rank}. ${name}${me ? ' (you)' : ''}, ${value}`}
       style={[{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 20,
-        backgroundColor: me ? colors.accentSoft : colors.surface, borderWidth: 1, borderColor: me ? '#C6F36B66' : colors.border }, glass]}>
+        backgroundColor: me ? colors.accentSoft : colors.surface, borderWidth: 1, borderColor: me ? colors.accentBorder : colors.border }, glass]}>
       <Text style={{ ...font.bold, width: 24, fontSize: 14, color: zone === 'down' ? colors.trackRed : colors.muted }}>
         {String(rank).padStart(2, '0')}
       </Text>
@@ -168,7 +168,7 @@ function Division() {
     : `${countdown(weekEndsAt(now).getTime() - now.getTime())} left in week ${seasonWeek(season.starts_on, now)}`;
 
   const badgeFace = (r: (typeof table)[number], mine: boolean, size: number) => (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: '#1B1528', alignItems: 'center', justifyContent: 'center' }}>
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.surfaceSolid, alignItems: 'center', justifyContent: 'center' }}>
       {big3d ? <Badge3D badge={r.badge} primary={r.primary_color} secondary={r.secondary_color} size={size * 0.86}
         logoUrl={mine ? squadLogo(squad.data?.squad, true) : null} />
         : <Badge badge={r.badge} primary={r.primary_color} secondary={r.secondary_color} size={size * 0.8} />}
@@ -276,7 +276,7 @@ function Boards() {
   const face = (row: BoardRow, size: number, podium = false) => kind === 'runner'
     ? <ProfileAvatar photoUrl={profilePhoto(row)} layers={row.layers} size={size} />
     : (
-      <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: '#1B1528', alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.surfaceSolid, alignItems: 'center', justifyContent: 'center' }}>
         {podium && big3d
           ? <Badge3D badge={row.badge} primary={row.primary_color ?? undefined} secondary={row.secondary_color ?? undefined} size={size * 0.86} logoUrl={squadLogo(row, row.is_me)} />
           : <Badge badge={row.badge} primary={row.primary_color ?? undefined} secondary={row.secondary_color ?? undefined} size={size * 0.8} logoUrl={squadLogo(row, row.is_me)} />}

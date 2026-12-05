@@ -126,7 +126,7 @@ export function geojsonToLines(g: { type: string; coordinates: unknown } | null 
 
 const styles = StyleSheet.create({
   wrap: { height: 260, borderRadius: 16, overflow: 'hidden', backgroundColor: '#DDE3E8' },
-  sketch: { backgroundColor: '#1B1626', borderWidth: 1, borderColor: colors.border },
+  sketch: { backgroundColor: colors.surfaceSolid, borderWidth: 1, borderColor: colors.border },
   empty: { position: 'absolute', alignSelf: 'center', top: '45%', color: colors.muted, fontSize: 13 },
   attr: { position: 'absolute', right: 6, bottom: 4, fontSize: 9, color: '#333', backgroundColor: '#FFFFFFAA', paddingHorizontal: 4 },
 });

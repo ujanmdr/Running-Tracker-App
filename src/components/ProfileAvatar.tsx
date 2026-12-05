@@ -20,7 +20,7 @@ export function ProfileAvatar({ photoUrl, layers, kit, kitTrim, fitness = 0, siz
     [photoUrl, broken, layers, kit, kitTrim, fitness, size],
   );
   const ring: ViewStyle = {
-    width: size, height: size, borderRadius: size / 2, overflow: 'hidden', backgroundColor: '#2A2140',
+    width: size, height: size, borderRadius: size / 2, overflow: 'hidden', backgroundColor: colors.surfaceSolid,
     borderWidth: 1, borderColor: colors.border, alignItems: 'center',
   };
   if (photoUrl && !broken) {

@@ -8,7 +8,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
 import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { Layers } from '../avatar/catalog';
-import { colors, font } from '../lib/theme';
+import { colors, font, glassDark } from '../lib/theme';
 import type { Mood } from './Avatar';
 import { Glyph } from './glyphs';
 import { ProfileAvatar } from './ProfileAvatar';
@@ -17,6 +17,8 @@ import { Stage3D } from './Stage3D';
 import { setRunnerStyle, useRunnerStyle } from '../lib/runnerStyle';
 
 const web = Platform.OS === 'web';
+const fadeMask = 'linear-gradient(to bottom, #000 0%, #000 calc(100% - 130px), rgba(0,0,0,0.55) calc(100% - 55px), transparent 100%)';
+const sceneMask = { maskImage: fadeMask, WebkitMaskImage: fadeMask } as object;
 
 export function HomeHero({ firstName, level, xp, chip, layers, kit, kitTrim, mood, alerts, fitness = 0, photoUrl }: {
   firstName: string; level: number; xp: number; chip: string; layers?: Layers | null; kit?: string; kitTrim?: string; mood: Mood; alerts: number;
@@ -28,10 +30,13 @@ export function HomeHero({ firstName, level, xp, chip, layers, kit, kitTrim, moo
   const px = !use3d; // pixel-art 2D runner and world
   return (
     <View style={s.wrap}>
-      {use3d ? <Stage3D layers={layers} kit={kit} kitTrim={kitTrim} mood={mood} fitness={fitness} /> : (
-        <PixelScene layers={layers} kit={kit} kitTrim={kitTrim} mood={mood} fitness={fitness} character={style === 'pixel' ? 'pixel' : 'sheet'} />
-      )}
-      <LinearGradient colors={[`${colors.bg}00`, colors.bg]} style={s.fade} pointerEvents="none" />
+      {/* on web the scene fades out through a mask, straight into the glowing page behind it */}
+      <View style={[StyleSheet.absoluteFill, web && sceneMask]}>
+        {use3d ? <Stage3D layers={layers} kit={kit} kitTrim={kitTrim} mood={mood} fitness={fitness} /> : (
+          <PixelScene layers={layers} kit={kit} kitTrim={kitTrim} mood={mood} fitness={fitness} character={style === 'pixel' ? 'pixel' : 'sheet'} />
+        )}
+      </View>
+      {web ? null : <LinearGradient colors={[`${colors.bg}00`, `${colors.bg}99`, colors.bg]} locations={[0, 0.55, 1]} style={s.fade} pointerEvents="none" />}
       {use3d ? <LinearGradient colors={[`${colors.bg}B3`, `${colors.bg}00`]} style={s.topFade} pointerEvents="none" /> : null}
 
       {/* top bar */}
@@ -73,22 +78,21 @@ export function HomeHero({ firstName, level, xp, chip, layers, kit, kitTrim, moo
 
 const s = StyleSheet.create({
   wrap: { height: 440, paddingHorizontal: 20, paddingTop: 12, overflow: 'hidden' },
-  fade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 90 },
+  fade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 120 },
   topFade: { position: 'absolute', left: 0, right: 0, top: 0, height: 190 },
   bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FFFFFF14', borderWidth: 1, borderColor: '#FFFFFF1F',
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 8, ...glassDark,
     borderRadius: 999, paddingHorizontal: 14, height: 42 },
   pillText: { color: colors.ink, fontSize: 14, ...font.semi },
-  round: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF14',
-    borderWidth: 1, borderColor: '#FFFFFF1F' },
-  dot: { position: 'absolute', top: 9, right: 10, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent, borderWidth: 1.5, borderColor: '#1A1C24' },
-  onLight: { backgroundColor: '#163A36D9', borderColor: '#FFFFFF33' },
+  round: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', ...glassDark },
+  dot: { position: 'absolute', top: 9, right: 10, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent, borderWidth: 1.5, borderColor: colors.bg },
+  onLight: glassDark,
   switch: { position: 'absolute', right: 20, bottom: 70, flexDirection: 'row', padding: 3, gap: 2, borderRadius: 999,
-    backgroundColor: '#163A36D9', borderWidth: 1, borderColor: '#FFFFFF33' },
+    ...glassDark },
   switchBtn: { paddingHorizontal: 12, height: 32, borderRadius: 999, justifyContent: 'center' },
   switchOn: { backgroundColor: colors.accent },
   switchText: { color: colors.ink, fontSize: 12, ...font.heavy },
-  chip: { position: 'absolute', left: 20, bottom: 70, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#2A2338B3',
-    borderWidth: 1, borderColor: colors.border, borderRadius: 999, paddingHorizontal: 14, height: 40 },
+  chip: { position: 'absolute', left: 20, bottom: 70, flexDirection: 'row', alignItems: 'center', gap: 8, ...glassDark,
+    borderRadius: 999, paddingHorizontal: 14, height: 40 },
   chipText: { color: colors.ink, fontSize: 14, ...font.heavy },
 });

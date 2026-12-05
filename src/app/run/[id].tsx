@@ -11,7 +11,7 @@ import { Body, Card, H1, H2, Label, Loading, Row, Screen, Stat } from '../../com
 import { useFitness, useMe, useMySquad, useRun } from '../../lib/api';
 import { COMEBACK_XP, tierFor } from '../../lib/fitness';
 import { distance, duration, pace, shortDate } from '../../lib/format';
-import { colors, font } from '../../lib/theme';
+import { colors, font, radius } from '../../lib/theme';
 import { pendingRuns, type RunPayload } from '../../tracking/queue';
 
 const FLAG_TEXT: Record<string, string> = {
@@ -152,7 +152,7 @@ export default function RunDetail() {
   );
 }
 
-const rewardBox = { alignItems: 'center' as const, gap: 2, backgroundColor: colors.surface2, borderRadius: 18, paddingVertical: 14,
+const rewardBox = { alignItems: 'center' as const, gap: 2, backgroundColor: colors.surface2, borderRadius: radius.chip, paddingVertical: 14,
   borderWidth: 1, borderColor: colors.border };
 const rewardNum = { color: colors.greenDeep, fontSize: 28, ...font.display };
 const rewardLbl = { color: colors.muted, fontSize: 12, ...font.semi };
