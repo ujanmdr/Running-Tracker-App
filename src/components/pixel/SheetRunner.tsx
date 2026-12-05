@@ -10,8 +10,8 @@
 import React from 'react';
 import { Image, View, type StyleProp, type ViewStyle } from 'react-native';
 
-const SLIM = require('../../../assets/runner/runner-slim.png');
-const FAT = require('../../../assets/runner/runner-fat.png');
+const SLIM = require('../../../assets/runner/runner-cartoon-slim.png');
+const FAT = require('../../../assets/runner/runner-cartoon-fat.png');
 
 export const SHEET = { cellW: 250, cellH: 256, cols: 6, rows: 3, anchorX: 140, baseline: 252 };
 
