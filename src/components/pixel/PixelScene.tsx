@@ -29,7 +29,9 @@ const BG_SPEED = 0.5;
 /** The village and mountains behind the path move slower, for depth. */
 const BG_FAR = 0.3;
 /** Extra size for the illustrated runner (feet stay on the path). */
-const RUNNER_ZOOM = 1.45;
+const RUNNER_ZOOM = 1.3;
+/** Camera zoom on the Home village: painting, path, effects and runner together, centred on his feet. */
+const SCENE_ZOOM = 1.2;
 /** Height to draw the village at: on Home it fills the scene; in the studio the path sits at 47% height. */
 const stripH = (h: number, studio: boolean) => (studio ? (0.47 * h) / STRIP.ground : h);
 
@@ -267,6 +269,10 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
       const copies = Math.ceil(size.w / tileW) + 1;
       const pathTop = PATH_TOP * imgH, pathH = imgH - pathTop;
       const groundY = STRIP.ground * imgH;
+      // zoom the whole scene about the runner's feet, so they stay on the same spot of the path
+      // (transforms scale about the centre: shift by (feet - centre) * (1 - zoom) to pin the feet)
+      const z = studio ? 1 : SCENE_ZOOM;
+      const camera = { transform: [{ translateX: (footX - size.w / 2) * (1 - z) }, { translateY: (groundY - size.h / 2) * (1 - z) }, { scale: z }] };
       return (
         <View style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]} onLayout={onLayout}>
           <Pressable
@@ -275,19 +281,21 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
             accessibilityLabel="Make your runner jump"
             onPress={() => { jumpAt.current = (performance.now() - t0Ref.current) / 1000; }}
           >
-            <Animated.View style={{ position: 'absolute', left: 0, top: 0, height: imgH, width: tileW * copies, flexDirection: 'row', transform: [{ translateX: bgX }] }}>
-              {Array.from({ length: copies }, (_, i) => (
-                <Image key={i} source={VILLAGE} style={{ width: tileW, height: imgH }} />
-              ))}
-            </Animated.View>
-            <Animated.View style={{ position: 'absolute', left: 0, top: pathTop, height: pathH, width: tileW * copies, flexDirection: 'row', transform: [{ translateX: nearX }] }}>
-              {Array.from({ length: copies }, (_, i) => (
-                <Image key={i} source={VILLAGE_PATH} style={{ width: tileW, height: pathH }} />
-              ))}
-            </Animated.View>
-            <VillageFx layer="back" motion={motion} width={size.w} height={imgH} footX={footX} footY={groundY} scale={s} />
-            {overlay}
-            {studio ? null : <VillageFx layer="front" motion={motion} width={size.w} height={imgH} footX={footX} footY={groundY} scale={s} />}
+            <View style={[StyleSheet.absoluteFill, camera]}>
+              <Animated.View style={{ position: 'absolute', left: 0, top: 0, height: imgH, width: tileW * copies, flexDirection: 'row', transform: [{ translateX: bgX }] }}>
+                {Array.from({ length: copies }, (_, i) => (
+                  <Image key={i} source={VILLAGE} style={{ width: tileW, height: imgH }} />
+                ))}
+              </Animated.View>
+              <Animated.View style={{ position: 'absolute', left: 0, top: pathTop, height: pathH, width: tileW * copies, flexDirection: 'row', transform: [{ translateX: nearX }] }}>
+                {Array.from({ length: copies }, (_, i) => (
+                  <Image key={i} source={VILLAGE_PATH} style={{ width: tileW, height: pathH }} />
+                ))}
+              </Animated.View>
+              <VillageFx layer="back" motion={motion} width={size.w} height={imgH} footX={footX} footY={groundY} scale={s} />
+              {overlay}
+              {studio ? null : <VillageFx layer="front" motion={motion} width={size.w} height={imgH} footX={footX} footY={groundY} scale={s} />}
+            </View>
           </Pressable>
         </View>
       );
