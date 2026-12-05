@@ -1,6 +1,6 @@
 /**
  * The runner's world. The illustrated runner (character="sheet") runs through Ujan's watercolour
- * Nepal village: three paintings chained into one seamless strip that loops sideways while the
+ * Nepal village: three paintings (village, river and bridge, stupa) blended into one seamless strip that loops sideways while the
  * runner moves, at its speed, and stands still when it stops. The code-drawn pixel runner gets a
  * pixel-art world: a teal city skyline under cream clouds and an elevated track deck over the water.
  * On Home the runner stands, waves, runs a "lap", stops to catch its breath, and starts over.
@@ -20,10 +20,10 @@ import { FRAMES, GROUND_ROW, HIP_COL, type PoseKind } from './sprite';
 
 // the village strip (assets/scene/village-strip.jpg): its size, and where the stone path is
 const VILLAGE = require('../../../assets/scene/village-strip.jpg');
-// the stone path and grass along the bottom of the strip (from 79% down), a nearer layer that moves faster
+// the stone path and grass along the bottom of the strip (from 82.5% down), a nearer layer that moves faster
 const VILLAGE_PATH = require('../../../assets/scene/village-path.png');
-const PATH_TOP = 568 / 720;
-const STRIP = { w: 3390, h: 720, ground: 0.875 };
+const PATH_TOP = 594 / 720;
+const STRIP = { w: 3947, h: 720, ground: 0.875 };
 /** How fast the path slides past, as a share of the runner's own speed (1 = feet locked to the path). */
 const BG_SPEED = 0.5;
 /** The village and mountains behind the path move slower, for depth. */
