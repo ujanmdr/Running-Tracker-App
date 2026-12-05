@@ -29,7 +29,7 @@ const BG_SPEED = 0.5;
 /** The village and mountains behind the path move slower, for depth. */
 const BG_FAR = 0.3;
 /** Extra size for the illustrated runner (feet stay on the path). */
-const RUNNER_ZOOM = 1.3;
+const RUNNER_ZOOM = 1.45;
 /** Height to draw the village at: on Home it fills the scene; in the studio the path sits at 47% height. */
 const stripH = (h: number, studio: boolean) => (studio ? (0.47 * h) / STRIP.ground : h);
 
