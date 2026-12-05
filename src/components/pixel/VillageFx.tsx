@@ -3,15 +3,15 @@
  * Ujan's paintings: soft washes with gradient edges and thin warm-ink outlines, no hard pixels.
  *
  * layer="back" sits between the painting and the runner: drifting clouds, birds, the runner's soft
- * shadow and dust puffs from his footfalls. layer="front" is over the runner: prayer-flag garlands
- * that pass with the path and sway, and falling rhododendron petals.
+ * shadow and dust puffs from his footfalls. layer="front" is over the runner: falling rhododendron
+ * petals.
  *
  * Each layer runs its own animation loop and reads the runner's motion from a shared ref that the
  * scene's loop writes, so the scene itself does not re-render for these.
  */
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import Svg, { Defs, Ellipse, G, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, Ellipse, G, Path, RadialGradient, Stop } from 'react-native-svg';
 
 export type Motion = {
   /** seconds since the scene started */
@@ -80,8 +80,6 @@ function Bird({ x, y, s, flap }: { x: number; y: number; s: number; flap: number
   );
 }
 
-const FLAG_COLOURS = ['#5B86C4', '#F2EEE2', '#D45C4E', '#6FA35E', '#E9C451'];
-
 export function VillageFx({ layer, motion, width, height, footX, footY, scale }: {
   layer: 'back' | 'front';
   motion: React.RefObject<Motion>;
@@ -144,10 +142,7 @@ export function VillageFx({ layer, motion, width, height, footX, footY, scale }:
     );
   }
 
-  // front: prayer-flag garlands that hang from above and pass with the path, and falling petals
-  const gap = Math.max(width * 1.15, 520);
-  const garlands = [0, 1].map((i) => i * gap - wrap(m.near, gap) + width * 0.55);
-  const top = height * 0.13;
+  // front: falling petals
   const petals = Array.from({ length: 7 }, (_, i) => {
     const period = 7 + (i % 3) * 1.7;
     const f = wrap(t / period + i * 0.37, 1);
@@ -160,31 +155,6 @@ export function VillageFx({ layer, motion, width, height, footX, footY, scale }:
   });
   return (
     <Svg width={width} height={height} style={StyleSheet.absoluteFill} pointerEvents="none">
-      {garlands.map((gx, gi) => {
-        const len = Math.min(width * 0.6, 300);
-        const sag = 26 + Math.sin(t * 1.1 + gi) * 3;
-        const x1 = gx, y1 = top, x2 = gx + len, y2 = top - 34;
-        const n = 9;
-        return (
-          <G key={gi}>
-            <Path d={`M${x1} ${y1} Q${(x1 + x2) / 2} ${(y1 + y2) / 2 + sag * 2} ${x2} ${y2}`} stroke={INK} strokeWidth={1.1} fill="none" opacity={0.75} />
-            {Array.from({ length: n }, (_, j) => {
-              const u = (j + 0.6) / (n + 0.2);
-              // point on the quadratic string
-              const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2 + sag * 2;
-              const px = (1 - u) * (1 - u) * x1 + 2 * (1 - u) * u * cx + u * u * x2;
-              const py = (1 - u) * (1 - u) * y1 + 2 * (1 - u) * u * cy + u * u * y2;
-              const sway = Math.sin(t * 2.3 + j * 0.8 + gi) * 9;
-              return (
-                <G key={j} transform={`translate(${px} ${py}) rotate(${sway})`}>
-                  <Rect x={-6} y={0} width={12} height={15} fill={FLAG_COLOURS[j % 5]} opacity={0.9} stroke={INK} strokeWidth={0.7} />
-                  <Path d="M-3 4h6M-3 7.5h6M-3 11h4" stroke={INK} strokeWidth={0.5} opacity={0.35} />
-                </G>
-              );
-            })}
-          </G>
-        );
-      })}
       {petals.map((p, i) => (
         <G key={i} transform={`translate(${p.x} ${p.y}) rotate(${p.rot}) scale(${p.s})`}>
           <Path d="M0 -4 C3 -3 3 3 0 4 C-3 3 -3 -3 0 -4 Z" fill={i % 3 ? '#F2A9B9' : '#E57E8F'} stroke="#A8566A" strokeWidth={0.5} opacity={0.9} />
