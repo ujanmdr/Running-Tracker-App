@@ -148,7 +148,6 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
   // village scroll, moved every frame without re-rendering: screen px per world unit, tile width
   const [bgX] = React.useState(() => new Animated.Value(0));
   const [nearX] = React.useState(() => new Animated.Value(0));
-  const [bob] = React.useState(() => new Animated.Value(0));
   const motion = React.useRef(newMotion());
   const bgFit = React.useRef({ k: 2.75, tile: 2000 });
 
@@ -208,10 +207,8 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
           if (f !== fall && gait !== 'stand' && !skid) { fall = f; mo.steps.push({ t, near, size: Math.min(1, speed / top) * 0.7 }); }
           if (skid && !skidded) { skidded = true; mo.steps.push({ t, near, size: 1 }, { t: t + 0.12, near, size: 0.8 }); }
           if (mo.steps.length > 12) mo.steps.splice(0, mo.steps.length - 12);
-          // a gentle bob with each stride, more at speed
-          bob.setValue(gait === 'stand' || skid ? 0 : -Math.abs(Math.sin(sphase * Math.PI * 2)) * (1 + speed / top) * bgFit.current.k * 0.7);
         }
-      } else if (sheet) { bob.setValue(0); }
+      }
       if (step === 'run') { /* handled above */ } else if (step === 'wave') { frame = Math.floor(t * 7) % FRAMES.wave; sf = sheetFrame('wave', Math.floor(t * 3.2), build); }
       else if (step === 'turn') sf = sheetFrame('turn', Math.floor((into / dur) * 4));
       else if (step === 'unturn') sf = sheetFrame('turn', 3 - Math.floor((into / dur) * 4));
@@ -231,7 +228,7 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [studio, heft, sheet, bgX, nearX, bob, build]);
+  }, [studio, heft, sheet, bgX, nearX, build]);
 
   // the same fit as below, for the scroll loop: px per world unit and the village tile width
   React.useEffect(() => {
@@ -263,9 +260,9 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
       const tileW = Math.round((STRIP.w * imgH) / STRIP.h);
       const footX = -x0 * k, footY = STRIP.ground * imgH - view.lift * k;
       overlay = (
-        <Animated.View pointerEvents="none" style={{ position: 'absolute', left: footX - SHEET.anchorX * s, top: footY - SHEET.baseline * s, transform: [{ translateY: bob }] }}>
+        <View pointerEvents="none" style={{ position: 'absolute', left: footX - SHEET.anchorX * s, top: footY - SHEET.baseline * s }}>
           <SheetRunner frame={view.sf} scale={s} build={build} />
-        </Animated.View>
+        </View>
       );
       const copies = Math.ceil(size.w / tileW) + 1;
       const pathTop = PATH_TOP * imgH, pathH = imgH - pathTop;
