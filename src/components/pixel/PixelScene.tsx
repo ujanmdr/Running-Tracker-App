@@ -139,7 +139,7 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
   const sheet = character === 'sheet';
   const studio = variant === 'studio';
   const [size, setSize] = React.useState<{ w: number; h: number } | null>(null);
-  const [view, setView] = React.useState<{ kind: PoseKind; frame: number; scroll: number; t: number; sf: number; lift: number }>({ kind: 'stand', frame: 0, scroll: 0, t: 0, sf: 16, lift: 0 });
+  const [view, setView] = React.useState<{ kind: PoseKind; frame: number; scroll: number; t: number; sf: number; lift: number }>({ kind: 'stand', frame: 0, scroll: 0, t: 0, sf: sheetFrame('stand', 0), lift: 0 });
   const jumpAt = React.useRef(-10);
   const t0Ref = React.useRef(0);
   const heft = Math.min(1, Math.max(0, -fitness));
@@ -155,7 +155,7 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
   React.useEffect(() => {
     let raf = 0, last = performance.now(), lastPaint = 0;
     const t0 = (t0Ref.current = last);
-    let scroll = 0, phase = 0, sphase = 0, sf = 15, far = 0, near = 0, fall = 0, skidded = false;
+    let scroll = 0, phase = 0, sphase = 0, sf = sheetFrame('stand', 0), far = 0, near = 0, fall = 0, skidded = false;
     const mo = motion.current;
     const lap = 11 + heft * 5, rest = 2.6 + heft * 2.2;
     // the illustrated runner turns to face you to wave, then turns back and runs
@@ -192,7 +192,7 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
           const gait: SheetPose = speed < 6 ? 'stand' : speed < 38 ? 'walk' : speed < 85 ? 'run' : 'sprint';
           sphase += (speed * dt) / (gait === 'walk' ? 26 : gait === 'run' ? 44 : 62);
           const skid = braking && speed < 48 && speed >= 6;
-          sf = skid ? 16 : sheetFrame(gait, Math.floor(sphase * 5));
+          sf = skid ? sheetFrame('skid', 0) : sheetFrame(gait, Math.floor(sphase * 5));
           if (into < 1) skidded = false;
           // the village slides past only while the legs are moving: the path at the runner's pace,
           // the houses and mountains behind it slower
@@ -212,7 +212,7 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
           bob.setValue(gait === 'stand' || skid ? 0 : -Math.abs(Math.sin(sphase * Math.PI * 2)) * (1 + speed / top) * bgFit.current.k * 0.7);
         }
       } else if (sheet) { bob.setValue(0); }
-      if (step === 'run') { /* handled above */ } else if (step === 'wave') { frame = Math.floor(t * 7) % FRAMES.wave; sf = sheetFrame('wave', Math.floor(t * 3.2)); }
+      if (step === 'run') { /* handled above */ } else if (step === 'wave') { frame = Math.floor(t * 7) % FRAMES.wave; sf = sheetFrame('wave', Math.floor(t * 3.2), build); }
       else if (step === 'turn') sf = sheetFrame('turn', Math.floor((into / dur) * 4));
       else if (step === 'unturn') sf = sheetFrame('turn', 3 - Math.floor((into / dur) * 4));
       else if (step === 'rest') { frame = Math.floor(t * 2.4) % FRAMES.rest; sf = sheetFrame('rest', 0); }
@@ -231,7 +231,7 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [studio, heft, sheet, bgX, nearX, bob]);
+  }, [studio, heft, sheet, bgX, nearX, bob, build]);
 
   // the same fit as below, for the scroll loop: px per world unit and the village tile width
   React.useEffect(() => {
