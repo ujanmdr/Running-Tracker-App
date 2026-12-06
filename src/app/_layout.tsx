@@ -1,7 +1,7 @@
 import { Anton_400Regular } from '@expo-google-fonts/anton';
-import { PlusJakartaSans_600SemiBold, PlusJakartaSans_700Bold, PlusJakartaSans_800ExtraBold, useFonts } from '@expo-google-fonts/plus-jakarta-sans';
+import { Nunito_700Bold, Nunito_800ExtraBold, Nunito_900Black, useFonts } from '@expo-google-fonts/nunito';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { Stack, DarkTheme, ThemeProvider } from 'expo-router';
+import { Stack, DefaultTheme, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useRef } from 'react';
 import { ActivityIndicator, Alert, AppState, Platform, Pressable, Text, View } from 'react-native';
@@ -24,22 +24,22 @@ if (Platform.OS === 'web') {
   };
 }
 
-// Plus Jakarta Sans everywhere on web (one variable font covers every weight), on a dark page.
+// Nunito everywhere on web (one variable font covers every weight), on a warm parchment page.
 if (Platform.OS === 'web' && typeof document !== 'undefined' && !document.getElementById('app-font')) {
   const link = document.createElement('link');
   link.id = 'app-font';
   link.rel = 'stylesheet';
-  link.href = 'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500..800&family=Anton&display=swap';
+  link.href = 'https://fonts.googleapis.com/css2?family=Nunito:wght@600..900&family=Anton&display=swap';
   document.head.appendChild(link);
   const style = document.createElement('style');
-  style.textContent = `div, span, input, textarea, button { font-family: "Plus Jakarta Sans", system-ui, sans-serif !important; } [data-font="sport"] { font-family: "Anton", "Plus Jakarta Sans", sans-serif !important; font-weight: 400 !important; } html, body, [data-bg="page"] { color-scheme: dark; background-color: #070B14; background-attachment: fixed; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.06 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"), radial-gradient(1.2px 1.2px at 12% 18%, #ffffff99 50%, transparent 51%), radial-gradient(1px 1px at 78% 9%, #ffffff77 50%, transparent 51%), radial-gradient(1.4px 1.4px at 88% 42%, #ffffff66 50%, transparent 51%), radial-gradient(1px 1px at 33% 61%, #ffffff55 50%, transparent 51%), radial-gradient(1.2px 1.2px at 62% 78%, #ffffff66 50%, transparent 51%), radial-gradient(1px 1px at 8% 88%, #ffffff55 50%, transparent 51%), radial-gradient(ellipse 80% 360px at 15% 0%, #3A2D6E66 0%, #2A215033 45%, transparent 100%), radial-gradient(ellipse 70% 320px at 95% 8%, #0F5A5A40 0%, transparent 100%), radial-gradient(ellipse 70% 40% at 50% 100%, #1C2A5233 0%, transparent 70%), linear-gradient(180deg, #070B14 0%, #0E1424 100%); }`;
+  style.textContent = `div, span, input, textarea, button { font-family: "Nunito", system-ui, sans-serif !important; } [data-font="sport"] { font-family: "Anton", "Nunito", sans-serif !important; font-weight: 400 !important; } html, body, [data-bg="page"] { color-scheme: light; background-color: #F3E6C8; background-attachment: fixed; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.36  0 0 0 0 0.25  0 0 0 0 0.12  0 0 0 0.09 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"), radial-gradient(ellipse 90% 300px at 50% 0%, #D8EBF5AA 0%, #D8EBF500 100%), radial-gradient(ellipse 80% 40% at 50% 100%, #DDEDC888 0%, transparent 70%), linear-gradient(180deg, #F6EBD0 0%, #EEDDB8 100%); }`;
   document.head.appendChild(style);
 }
 
-// dark navigation theme; on web the background is see-through so the page glow, stars and grain show
+// light navigation theme in the village colours
 const navTheme = {
-  ...DarkTheme,
-  colors: { ...DarkTheme.colors, background: colors.bg, card: colors.bg, primary: colors.accent, text: colors.ink, border: colors.border },
+  ...DefaultTheme,
+  colors: { ...DefaultTheme.colors, background: colors.bg, card: colors.bg, primary: colors.accent, text: colors.ink, border: colors.border },
 };
 
 const queryClient = new QueryClient({
@@ -48,12 +48,12 @@ const queryClient = new QueryClient({
 
 export default function RootLayout() {
   // phones: load the weights used by theme.font (web uses the stylesheet above)
-  useFonts({ PlusJakartaSans_600SemiBold, PlusJakartaSans_700Bold, PlusJakartaSans_800ExtraBold, Anton_400Regular });
+  useFonts({ Nunito_700Bold, Nunito_800ExtraBold, Nunito_900Black, Anton_400Regular });
   return (
     <SafeAreaProvider>
       <ThemeProvider value={navTheme}>
         <QueryClientProvider client={queryClient}>
-          <StatusBar style="light" />
+          <StatusBar style="dark" />
           {isDemo ? <DemoBanner /> : null}
           {isConfigured || isDemo ? <Gate /> : <NotConfigured />}
         </QueryClientProvider>
@@ -140,7 +140,7 @@ function NotConfigured() {
 function DemoBanner() {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, paddingVertical: 5,
-      paddingHorizontal: 10, backgroundColor: colors.bg, borderBottomWidth: 1, borderColor: colors.border }}>
+      paddingHorizontal: 10, backgroundColor: colors.bg2, borderBottomWidth: 2, borderColor: colors.border }}>
       <Text style={{ color: colors.muted, fontSize: 11, ...font.semi }}>
         DEMO MODE · sample data{Platform.OS === 'web' ? ', simulated GPS' : ''}
       </Text>

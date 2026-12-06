@@ -4,20 +4,23 @@ import {
   type StyleProp, type TextInputProps, type TextStyle, type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, font, glass, glassPanel, glow, radius } from '../lib/theme';
+import { colors, drop, font, glassPanel, radius } from '../lib/theme';
+import { GameHud } from './GameHud';
 
 // every screen is opaque (so hidden screens never bleed through); on web the
-// data-bg="page" tag paints the glow, stars and grain on it (CSS in app/_layout)
+// data-bg="page" tag paints the parchment grain and soft sky wash on it (CSS in app/_layout)
 const pageBg = colors.paper;
 export const pageTag = { dataSet: { bg: 'page' } } as object;
 
-export function Screen({ children, scroll = true, style, dark }: {
-  children: React.ReactNode; scroll?: boolean; style?: StyleProp<ViewStyle>; dark?: boolean;
+/** A page. `hud` puts the game bar (level, streak, points) across the top, as on the main tabs. */
+export function Screen({ children, scroll = true, style, dark, hud }: {
+  children: React.ReactNode; scroll?: boolean; style?: StyleProp<ViewStyle>; dark?: boolean; hud?: boolean;
 }) {
   const bg = { backgroundColor: dark ? colors.runBg : pageBg };
   return (
-    <View style={[{ flex: 1 }, bg]} {...(dark ? null : pageTag)}>
+    <View style={[{ flex: 1 }, bg]} {...pageTag}>
       <SafeAreaView style={{ flex: 1 }} edges={['top', 'left', 'right']}>
+        {hud ? <GameHud style={styles.hud} /> : null}
         {scroll ? (
           <ScrollView contentContainerStyle={[styles.screen, style]} keyboardShouldPersistTaps="handled">{children}</ScrollView>
         ) : (
@@ -41,7 +44,7 @@ export function Body({ children, style, muted }: { children: React.ReactNode; st
   return <Text style={[styles.body, muted && { color: colors.muted }, style]}>{children}</Text>;
 }
 
-/** Translucent frosted panel with a thin light border (blurred on web). */
+/** Cream panel with a chunky ink outline and a hard drop shadow. */
 export function GlassCard({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
   return <View style={[styles.card, glassPanel, style]}>{children}</View>;
 }
@@ -59,9 +62,9 @@ export function Button({ title, onPress, variant = 'primary', disabled, loading,
       onPress={onPress}
       disabled={disabled || loading}
       style={({ pressed }) => [styles.button, big && styles.buttonBig,
-        { backgroundColor: v.bg, borderColor: v.border }, v.glass && glass, v.glow && !disabled ? glow(colors.accent, 18) : null,
-        (disabled || loading) && { opacity: 0.45 },
-        pressed && { opacity: 0.8, transform: [{ scale: 0.985 }] }, style]}
+        { backgroundColor: v.bg, borderColor: v.border }, v.drop && !pressed ? drop(big ? 5 : 4) : null,
+        (disabled || loading) && { opacity: 0.5 },
+        pressed && v.drop && { transform: [{ translateY: big ? 5 : 4 }] }, pressed && !v.drop && { opacity: 0.7 }, style]}
     >
       {loading ? <ActivityIndicator color={v.fg} /> : (
         <Text style={[styles.buttonText, big && { fontSize: 22 }, { color: v.fg }]}>{title}</Text>
@@ -71,11 +74,11 @@ export function Button({ title, onPress, variant = 'primary', disabled, loading,
 }
 
 const buttonVariants = {
-  primary: { bg: colors.accent, fg: colors.onAccent, border: colors.accent, glow: true, glass: false },
-  secondary: { bg: colors.surface2, fg: colors.ink, border: colors.border, glow: false, glass: true },
-  danger: { bg: '#FF6B6B14', fg: colors.danger, border: '#FF6B6B4D', glow: false, glass: true },
-  lime: { bg: colors.accent, fg: colors.onAccent, border: colors.accent, glow: true, glass: false },
-  ghost: { bg: 'transparent', fg: colors.inkSoft, border: 'transparent', glow: false, glass: false },
+  primary: { bg: colors.accent, fg: colors.onAccent, border: colors.border, drop: true },
+  secondary: { bg: colors.surface, fg: colors.ink, border: colors.border, drop: true },
+  danger: { bg: colors.rose, fg: colors.danger, border: colors.border, drop: true },
+  lime: { bg: colors.accent, fg: colors.onAccent, border: colors.border, drop: true },
+  ghost: { bg: 'transparent', fg: colors.inkSoft, border: 'transparent', drop: false },
 };
 
 /** Tinted stat card: small grey label and an icon badge on top, a big bold number underneath. */
@@ -99,8 +102,8 @@ export function ProgressBar({ pct, color = colors.accent, track = colors.line, h
   pct: number; color?: string; track?: string; height?: number;
 }) {
   return (
-    <View style={{ height, backgroundColor: track, borderRadius: height / 2 }}>
-      <View style={[{ width: `${Math.max(4, Math.min(100, Math.round(pct * 100)))}%`, height: '100%', backgroundColor: color, borderRadius: height / 2 }, glow(color, 10)]} />
+    <View style={{ height: height + 4, backgroundColor: track, borderRadius: (height + 4) / 2, borderWidth: 2, borderColor: colors.border, overflow: 'hidden' }}>
+      <View style={{ width: `${Math.max(4, Math.min(100, Math.round(pct * 100)))}%`, height: '100%', backgroundColor: color, borderRadius: height / 2 }} />
     </View>
   );
 }
@@ -110,7 +113,7 @@ export function Input(props: TextInputProps & { label?: string }) {
   return (
     <View style={{ gap: 6 }}>
       {label ? <Label>{label}</Label> : null}
-      <TextInput placeholderTextColor={colors.muted} style={[styles.input, glass, style]} {...rest} />
+      <TextInput placeholderTextColor={colors.muted} style={[styles.input, style]} {...rest} />
     </View>
   );
 }
@@ -118,7 +121,7 @@ export function Input(props: TextInputProps & { label?: string }) {
 export function Stat({ value, label, big, light }: { value: string; label: string; big?: boolean; light?: boolean }) {
   return (
     <View style={{ alignItems: 'center', flex: 1 }}>
-      <Text style={[styles.statValue, big && { fontSize: 64 }, light && { color: colors.white }]} adjustsFontSizeToFit numberOfLines={1}>
+      <Text style={[styles.statValue, big && { fontSize: 64 }, light && { color: colors.ink }]} adjustsFontSizeToFit numberOfLines={1}>
         {value}
       </Text>
       <Text style={[styles.label, light && { color: colors.inkSoft }]}>{label}</Text>
@@ -134,7 +137,7 @@ export function Chip({ label, selected, onPress, color }: { label: string; selec
       onPress={onPress}
       style={[styles.chip, color ? { borderColor: color } : null, selected && styles.chipOn]}
     >
-      <Text style={[styles.chipText, selected && { color: colors.ink }]}>{label}</Text>
+      <Text style={[styles.chipText, selected && { color: colors.onAccent }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -164,22 +167,23 @@ export function Empty({ title, body, children }: { title: string; body?: string;
 }
 
 export const styles = StyleSheet.create({
-  screen: { padding: 18, gap: 16, paddingBottom: 120 },
+  screen: { padding: 18, gap: 16, paddingBottom: 130 },
+  hud: { marginHorizontal: 18, marginTop: 8, marginBottom: 2 },
   h1: { fontSize: 30, color: colors.ink, ...font.display },
   h2: { fontSize: 19, color: colors.ink, ...font.semi, letterSpacing: -0.2 },
   label: { fontSize: 13, color: colors.muted, ...font.label },
   body: { fontSize: 16, color: colors.inkSoft, lineHeight: 22, ...font.semi },
-  card: { backgroundColor: colors.surface, borderRadius: radius.card, padding: 20, gap: 12, borderWidth: 1, borderColor: colors.border },
-  button: { minHeight: 52, borderRadius: radius.pill, paddingHorizontal: 24, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
-  buttonBig: { minHeight: 62 },
-  buttonText: { fontSize: 16, ...font.heavy },
-  input: { minHeight: 52, borderWidth: 1, borderColor: colors.border, borderTopColor: colors.highlight, borderRadius: radius.input, paddingHorizontal: 16, fontSize: 16, backgroundColor: colors.surface2, color: colors.ink, ...font.semi },
+  card: { backgroundColor: colors.surface, borderRadius: radius.card, padding: 20, gap: 12, borderWidth: 2.5, borderColor: colors.border },
+  button: { minHeight: 52, borderRadius: 18, paddingHorizontal: 24, alignItems: 'center', justifyContent: 'center', borderWidth: 2.5 },
+  buttonBig: { minHeight: 64, borderRadius: 22 },
+  buttonText: { fontSize: 17, ...font.heavy },
+  input: { minHeight: 52, borderWidth: 2, borderColor: colors.border, borderRadius: radius.input, paddingHorizontal: 16, fontSize: 16, backgroundColor: colors.surface, color: colors.ink, ...font.semi },
   statValue: { fontSize: 24, color: colors.ink, ...font.display, fontVariant: ['tabular-nums'] },
-  // small pill tabs: quiet grey text, the selected one sits in a soft frosted pill
-  chip: { minHeight: 36, paddingHorizontal: 14, borderRadius: radius.chip, borderWidth: 1, borderColor: 'transparent', justifyContent: 'center', backgroundColor: 'transparent' },
-  chipOn: { backgroundColor: colors.surface2, borderColor: colors.border, borderTopColor: colors.highlight },
-  chipText: { fontSize: 14, color: colors.muted, ...font.semi },
-  tile: { flex: 1, borderRadius: radius.tile, padding: 16, gap: 18, minHeight: 116, borderWidth: 1, borderColor: colors.border, justifyContent: 'space-between' },
+  // small pill tabs: brown text, the selected one is a green pill with an ink outline
+  chip: { minHeight: 36, paddingHorizontal: 14, borderRadius: radius.chip, borderWidth: 2, borderColor: 'transparent', justifyContent: 'center', backgroundColor: 'transparent' },
+  chipOn: { backgroundColor: colors.accent, borderColor: colors.border },
+  chipText: { fontSize: 14, color: colors.inkSoft, ...font.bold },
+  tile: { flex: 1, borderRadius: radius.tile, padding: 16, gap: 18, minHeight: 116, borderWidth: 2.5, borderColor: colors.border, justifyContent: 'space-between' },
   tileLabel: { fontSize: 14, color: colors.inkSoft, ...font.semi },
   tileValue: { fontSize: 26, color: colors.ink, ...font.display },
   tileUnit: { fontSize: 14, color: colors.muted, ...font.semi },

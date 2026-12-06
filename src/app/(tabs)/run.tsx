@@ -9,7 +9,7 @@ import { Body, Button, Card, ErrorText, H1, H2, Label, Row, Screen, Stat, Tile }
 import { useFitness, useMe, useMySquad, useRefreshAll, useWeek } from '../../lib/api';
 import { useRunnerStyle } from '../../lib/runnerStyle';
 import { distance, duration, pace } from '../../lib/format';
-import { colors, font, tabBarStyle } from '../../lib/theme';
+import { colors, drop, font, tabBarStyle } from '../../lib/theme';
 import { uploadPending } from '../../tracking/queue';
 import {
   cancelAcquiring, discard, discardRecoverable, finish, pause, prepare, recoverRun, resume, setSimRunning, start, useRecorder,
@@ -41,7 +41,7 @@ function PreRun() {
   const style = useRunnerStyle();
   const units = me.data?.profile.units ?? 'km';
   return (
-    <Screen>
+    <Screen hud>
       <View style={{ alignItems: 'center', gap: 4 }}>
         <H1 style={{ textAlign: 'center' }}>Let&apos;s go for a run?</H1>
         <Body muted style={{ textAlign: 'center' }}>Every kilometre scores for {squad.data?.squad.name ?? 'you'}.</Body>
@@ -104,7 +104,7 @@ function Acquiring() {
         <RouteMap lines={[[{ latitude: st.lastFix.lat, longitude: st.lastFix.lng }]]} follow style={{ height: 300 }} markers={false}
           color={squad.data?.squad.primary_color} />
       ) : (
-        <View style={{ height: 300, borderRadius: 16, backgroundColor: colors.surface }} />
+        <View style={{ height: 300, borderRadius: 16, backgroundColor: colors.surface, borderWidth: 2, borderColor: colors.border }} />
       )}
       <Text style={{ color: q.color, fontSize: 18, fontWeight: '800', textAlign: 'center' }}>{q.label}</Text>
       <View style={{ flex: 1 }} />
@@ -142,8 +142,8 @@ function SimControls() {
       <Text style={[s.unit, { fontSize: 12 }]}>Test mode:</Text>
       {([[true, 'Run'], [false, 'Stop']] as const).map(([on, t]) => (
         <Pressable key={t} accessibilityRole="button" onPress={() => setSimRunning(on)}
-          style={[s.simBtn, sim === on && { backgroundColor: colors.accent, borderColor: colors.accent }]}>
-          <Text style={[s.simText, sim === on && { color: colors.bg }]}>{t}</Text>
+          style={[s.simBtn, sim === on && { backgroundColor: colors.accent }]}>
+          <Text style={[s.simText, sim === on && { color: colors.onAccent }]}>{t}</Text>
         </Pressable>
       ))}
     </Row>
@@ -225,11 +225,11 @@ function LiveRun() {
       <Row gap={12}>
         {st.status === 'paused' ? (
           <Pressable accessibilityRole="button" style={[s.round, { backgroundColor: colors.accent }]} onPress={resume}>
-            <Text style={s.roundText}>Resume</Text>
+            <Text style={[s.roundText, { color: colors.onAccent }]}>Resume</Text>
           </Pressable>
         ) : (
-          <Pressable accessibilityRole="button" style={[s.round, { backgroundColor: colors.surface2, borderWidth: 1, borderColor: colors.border }]} onPress={pause} disabled={st.status === 'saving'}>
-            <Text style={s.roundText}>Pause</Text>
+          <Pressable accessibilityRole="button" style={[s.round, { backgroundColor: colors.surface }]} onPress={pause} disabled={st.status === 'saving'}>
+            <Text style={[s.roundText, { color: colors.ink }]}>Pause</Text>
           </Pressable>
         )}
         <Pressable
@@ -248,18 +248,18 @@ function LiveRun() {
 }
 
 const s = StyleSheet.create({
-  title: { color: colors.white, fontSize: 28, ...font.display, textAlign: 'center' },
+  title: { color: colors.ink, fontSize: 28, ...font.display, textAlign: 'center' },
   state: { color: colors.greenDeep, ...font.heavy, fontSize: 13 },
-  banner: { color: '#FFD08A', fontSize: 13, backgroundColor: '#FFB5471A', padding: 10, borderRadius: 14, ...font.semi },
-  big: { color: colors.white, fontSize: 72, ...font.display, fontVariant: ['tabular-nums'] },
+  banner: { color: colors.inkSoft, fontSize: 13, backgroundColor: colors.lemon, padding: 10, borderRadius: 14, borderWidth: 2, borderColor: colors.border, ...font.semi },
+  big: { color: colors.ink, fontSize: 72, ...font.display, fontVariant: ['tabular-nums'] },
   unit: { color: colors.muted, fontSize: 14, ...font.semi },
-  round: { flex: 1, height: 76, borderRadius: 38, alignItems: 'center', justifyContent: 'center' },
-  scene: { height: 170, borderRadius: 18, overflow: 'hidden', borderWidth: 1, borderColor: colors.border },
+  round: { flex: 1, height: 76, borderRadius: 26, alignItems: 'center', justifyContent: 'center', borderWidth: 2.5, borderColor: colors.border, ...(drop(4) as object) },
+  scene: { height: 170, borderRadius: 18, overflow: 'hidden', borderWidth: 2, borderColor: colors.border },
   sceneTag: { position: 'absolute', top: 10, left: 10, flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: '#0B1020B3', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
+    backgroundColor: colors.scrim, borderWidth: 2, borderColor: colors.border, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
   sceneDot: { width: 8, height: 8, borderRadius: 4 },
-  sceneTagText: { color: colors.white, fontSize: 12, ...font.heavy },
-  simBtn: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface2 },
-  simText: { color: colors.white, fontSize: 13, ...font.heavy },
+  sceneTagText: { color: colors.ink, fontSize: 12, ...font.heavy },
+  simBtn: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 999, borderWidth: 2, borderColor: colors.border, backgroundColor: colors.surface2 },
+  simText: { color: colors.ink, fontSize: 13, ...font.heavy },
   roundText: { color: colors.white, fontSize: 20, ...font.display },
 });

@@ -1,5 +1,5 @@
 /**
- * Simple line icons (24px grid, round caps) for the clean dark UI, plus Badge: a small round
+ * Simple line icons (24px grid, round caps) drawn in the village ink colour, plus Badge: a small round
  * coloured disc holding one glyph, like the icon dots on the reference cards.
  */
 import React from 'react';
@@ -31,11 +31,12 @@ const P: Record<string, string> = {
   stopwatch: 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 1.5M10 2h4M18.5 5.5 20 4',
   gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
   plus: 'M12 5v14M5 12h14',
+  home: 'M3.5 11 12 4l8.5 7M6 9.5V20h4.5v-5.5h3V20H18V9.5',
 };
 
 export type GlyphName = keyof typeof P;
 
-export function Glyph({ name, size = 20, color = '#F4F5F7', width = 2 }: { name: GlyphName; size?: number; color?: string; width?: number }) {
+export function Glyph({ name, size = 20, color = '#3A2A1C', width = 2 }: { name: GlyphName; size?: number; color?: string; width?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path d={P[name]} fill="none" stroke={color} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" />
@@ -57,8 +58,8 @@ export function Badge({ name, color = '#FF7A1A', size = 36, soft, style }: {
 }) {
   return (
     <View style={[{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center',
-      backgroundColor: soft ? `${color}26` : color }, style]}>
-      <Glyph name={name} size={Math.round(size * 0.5)} color={soft ? color : isLight(color) ? '#17121F' : '#FFFFFF'} width={2.2} />
+      backgroundColor: soft ? `${color}2E` : color, borderWidth: soft ? 0 : 2, borderColor: '#3A2A1C' }, style]}>
+      <Glyph name={name} size={Math.round(size * 0.5)} color={soft ? color : isLight(color) ? '#24180E' : '#FFFFFF'} width={2.2} />
     </View>
   );
 }
@@ -72,7 +73,7 @@ export function DotRing({ pct, size = 140, color = '#FF7A1A' }: { pct: number; s
     <Svg width={size} height={size}>
       {Array.from({ length: n }, (_, i) => {
         const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-        return <Circle key={i} cx={size / 2 + r * Math.cos(a)} cy={size / 2 + r * Math.sin(a)} r={2.6} fill={i < on ? color : '#FFFFFF1F'} />;
+        return <Circle key={i} cx={size / 2 + r * Math.cos(a)} cy={size / 2 + r * Math.sin(a)} r={2.6} fill={i < on ? color : '#3A2A1C22'} />;
       })}
     </Svg>
   );

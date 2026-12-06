@@ -1,5 +1,5 @@
 /**
- * The podium as real 3D blocks (web, three.js): three rounded dark-glass blocks, lit from above
+ * The podium as real 3D blocks (web, three.js): three rounded brick blocks, lit from above
  * with a lime glow over first place. They rise into place when the screen opens, then the
  * renderer stops, so it costs nothing while you read the table.
  *
@@ -60,18 +60,18 @@ function mount(el: HTMLDivElement, W: number, count: number, onLayout: (cols: Po
   const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = env;
   scene.environmentIntensity = 0.35;
-  scene.add(new THREE.HemisphereLight(0xb9a8ff, 0x120e18, 0.9));
+  scene.add(new THREE.HemisphereLight(0xfff1d6, 0x6b4a2a, 1.1));
   const key = new THREE.DirectionalLight(0xffffff, 2.2);
   key.position.set(-120, 260, 220);
   scene.add(key);
-  const rim = new THREE.DirectionalLight(0xa796ff, 1.2);
+  const rim = new THREE.DirectionalLight(0xffd9a0, 0.8);
   rim.position.set(200, 80, -100);
   scene.add(rim);
 
   // blocks, left to right: 2nd, 1st, 3rd (world units are screen pixels)
   const layout = podiumBlocks(W);
   const ranks = [2, 1, 3];
-  const mat = new THREE.MeshPhysicalMaterial({ color: 0x2a2140, roughness: 0.42, metalness: 0.15, clearcoat: 0.7, clearcoatRoughness: 0.35 });
+  const mat = new THREE.MeshPhysicalMaterial({ color: 0xb8653a, roughness: 0.7, metalness: 0.0, clearcoat: 0.2, clearcoatRoughness: 0.35 });
   const geos: THREE.BufferGeometry[] = [];
   const blocks = layout.map((b, i) => {
     const w = b.x1 - b.x0 - 2;
@@ -85,7 +85,7 @@ function mount(el: HTMLDivElement, W: number, count: number, onLayout: (cols: Po
     return m;
   });
   // lime glow on top of first place
-  const glowLight = new THREE.PointLight(0xc6f36b, 2.6, 160, 1.6);
+  const glowLight = new THREE.PointLight(0xffd36b, 2.6, 160, 1.6);
   glowLight.position.set(blocks[1].position.x, layout[1].front + 40, 10);
   scene.add(glowLight);
 

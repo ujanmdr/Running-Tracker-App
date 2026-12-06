@@ -13,7 +13,7 @@ import { RunRow } from '../../components/RunRow';
 import { Body, Card, H2, Row, Tile, pageTag } from '../../components/ui';
 import { profilePhoto, useDivision, useFitness, useMatch, useMe, useMyRuns, useMySquad, useRefreshAll, useWeek } from '../../lib/api';
 import { distance, duration, pace } from '../../lib/format';
-import { colors, font, glass, radius } from '../../lib/theme';
+import { colors, font, radius } from '../../lib/theme';
 import { pendingRuns } from '../../tracking/queue';
 
 const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
@@ -219,7 +219,7 @@ function MiniTile({ tint, color, icon, title, sub, onPress }: {
   tint: string; color: string; icon: GlyphName; title: string; sub: string; onPress?: () => void;
 }) {
   return (
-    <Pressable accessibilityRole={onPress ? 'button' : undefined} onPress={onPress} style={[s.mini, glass, { backgroundColor: tint }]}>
+    <Pressable accessibilityRole={onPress ? 'button' : undefined} onPress={onPress} style={[s.mini, { backgroundColor: tint }]}>
       <Badge name={icon} color={color} size={34} />
       <View style={{ gap: 4 }}>
         <Text style={s.miniTitle}>{title}</Text>
@@ -235,10 +235,10 @@ const s = StyleSheet.create({
   big: { color: colors.ink, fontSize: 26, ...font.display, fontVariant: ['tabular-nums'] },
   bigUnit: { color: colors.inkSoft, fontSize: 14, ...font.semi },
   label: { color: colors.muted, fontSize: 13, ...font.semi },
-  inset: { backgroundColor: colors.surface2, borderRadius: radius.chip, padding: 12, borderWidth: 1, borderColor: colors.border, borderTopColor: colors.highlight },
+  inset: { backgroundColor: colors.surface2, borderRadius: radius.chip, padding: 12, borderWidth: 2, borderColor: colors.border, borderTopColor: colors.highlight },
   insetTitle: { color: colors.ink, fontSize: 15, ...font.heavy },
   insetSub: { color: colors.muted, fontSize: 12, marginTop: 2, ...font.semi },
-  mini: { flex: 1, borderRadius: radius.tile, padding: 14, gap: 18, minHeight: 128, justifyContent: 'space-between', borderWidth: 1, borderColor: colors.border, borderTopColor: colors.highlight },
+  mini: { flex: 1, borderRadius: radius.tile, padding: 14, gap: 18, minHeight: 128, justifyContent: 'space-between', borderWidth: 2, borderColor: colors.border, borderTopColor: colors.highlight },
   miniTitle: { color: colors.ink, fontSize: 16, ...font.heavy },
   miniSub: { color: colors.inkSoft, fontSize: 12, ...font.semi },
   hero: { color: colors.ink, fontSize: 34, marginTop: 2, ...font.display },

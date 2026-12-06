@@ -25,8 +25,8 @@ const LOCK = 'M40 50 V44 a10 10 0 0 1 20 0 V50 M36 50 H64 V68 H36 Z';
 
 export function TierBadge({ tier, state, size = 56 }: { tier: number; state: TierState; size?: number }) {
   const id = React.useId().replace(/[^a-zA-Z0-9]/g, '');
-  const base = state === 'locked' ? '#4A4360' : tierColor(tier);
-  const face = state === 'locked' ? '#3A3450' : base;
+  const base = state === 'locked' ? '#B8A688' : tierColor(tier);
+  const face = state === 'locked' ? '#A8957A' : base;
   const label = state === 'current' ? `Your tier, tier ${tier}` : state === 'done' ? `Tier ${tier}, passed` : `Tier ${tier}, locked`;
   return (
     <Svg width={size} height={size} viewBox="0 0 100 100" accessibilityLabel={label}>

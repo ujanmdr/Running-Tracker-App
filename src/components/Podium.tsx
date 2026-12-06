@@ -72,8 +72,8 @@ export function Podium({ entries }: { entries: PodiumEntry[] }) {
             <View pointerEvents="none" style={{ position: 'absolute', left: c.cx - 40, width: 80, bottom: PODIUM_H - c.frontMid - 22,
               height: 44, alignItems: 'center', justifyContent: 'center', flexDirection: 'row' }}>
               {rank === 1 ? <Laurel flip={false} /> : null}
-              <Text style={{ ...font.sport, fontSize: rank === 1 ? 34 : 28, color: RANK_COLOR[rank], opacity: 0.95,
-                ...(Platform.OS === 'web' ? { textShadow: `0 0 14px ${RANK_COLOR[rank]}66` } : null) } as object}
+              <Text style={{ ...font.sport, fontSize: rank === 1 ? 34 : 28, color: rank === 1 ? RANK_COLOR[1] : colors.surface,
+                ...(Platform.OS === 'web' ? { textShadow: `2px 2px 0 ${colors.ink}` } : { textShadowColor: colors.ink, textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0 }) } as object}
                 {...(Platform.OS === 'web' ? { dataSet: { font: 'sport' } } : null)}>{rank}</Text>
               {rank === 1 ? <Laurel flip /> : null}
             </View>

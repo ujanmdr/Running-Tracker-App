@@ -21,7 +21,7 @@ export function ProfileAvatar({ photoUrl, layers, kit, kitTrim, fitness = 0, siz
   );
   const ring: ViewStyle = {
     width: size, height: size, borderRadius: size / 2, overflow: 'hidden', backgroundColor: colors.surfaceSolid,
-    borderWidth: 1, borderColor: colors.border, alignItems: 'center',
+    borderWidth: 2, borderColor: colors.border, alignItems: 'center',
   };
   if (photoUrl && !broken) {
     return (

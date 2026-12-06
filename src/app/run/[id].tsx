@@ -80,7 +80,7 @@ export default function RunDetail() {
               fitness={fitness.data?.fitness ?? 0}
               kit={squad.data?.squad.primary_color}
               kitTrim={squad.data?.squad.secondary_color}
-              style={{ width: '100%', height: 170, borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: colors.border }}
+              style={{ width: '100%', height: 170, borderRadius: 16, overflow: 'hidden', borderWidth: 2, borderColor: colors.border }}
             />
           ) : null}
           <Text style={{ color: colors.ink, fontSize: 24, ...font.display }}>{levelUp ? `Level ${prog.level} reached` : 'Run complete'}</Text>
@@ -153,6 +153,6 @@ export default function RunDetail() {
 }
 
 const rewardBox = { alignItems: 'center' as const, gap: 2, backgroundColor: colors.surface2, borderRadius: radius.chip, paddingVertical: 14,
-  borderWidth: 1, borderColor: colors.border };
+  borderWidth: 2, borderColor: colors.border };
 const rewardNum = { color: colors.greenDeep, fontSize: 28, ...font.display };
 const rewardLbl = { color: colors.muted, fontSize: 12, ...font.semi };

@@ -12,7 +12,7 @@ import { Body, Card, Chip, Empty, H2, Label, Loading, ProgressBar, Row, Screen }
 import { profilePhoto, squadLogo, useDivision, useLeaderboard, useMe, useMySquad, useRegions, type BoardRow } from '../../lib/api';
 import { distance, shortDate } from '../../lib/format';
 import { POINT_STEPS, RUNNER_CAP_MULT, TARGET_RUNNERS, advanceLine, countdown, relegationFrom, seasonWeek, tierColor, tierRow, weekEndsAt } from '../../lib/league';
-import { colors, font, glass } from '../../lib/theme';
+import { colors, font } from '../../lib/theme';
 
 type Scope = 'city' | 'province' | 'country';
 type Period = 'week' | 'season' | 'all';
@@ -20,7 +20,7 @@ type Period = 'week' | 'season' | 'all';
 export default function League() {
   const [tab, setTab] = useState<'division' | 'boards'>('division');
   return (
-    <Screen>
+    <Screen hud>
       <Segmented value={tab} onChange={setTab} options={[['division', 'My division'], ['boards', 'Leaderboards']]} />
       {tab === 'division' ? <Division /> : <Boards />}
     </Screen>
@@ -32,7 +32,7 @@ export default function League() {
 function Segmented<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: [T, string][] }) {
   return (
     <View accessibilityRole="tablist" style={[{ flexDirection: 'row', padding: 4, borderRadius: 999, backgroundColor: colors.surface,
-      borderWidth: 1, borderColor: colors.border }, glass]}>
+      borderWidth: 2, borderColor: colors.border }]}>
       {options.map(([v, label]) => {
         const on = v === value;
         return (
@@ -59,7 +59,7 @@ function useNow() {
 function CountdownPill({ text }: { text: string }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'center', paddingVertical: 7, paddingHorizontal: 14,
-      borderRadius: 999, backgroundColor: colors.accentSoft, borderWidth: 1, borderColor: colors.accentBorder }}>
+      borderRadius: 999, backgroundColor: colors.accentSoft, borderWidth: 2, borderColor: colors.accentBorder }}>
       <Glyph name="clock" size={16} color={colors.accent} />
       <Text style={{ ...font.bold, fontSize: 14, color: colors.accent }}>{text}</Text>
     </View>
@@ -111,7 +111,7 @@ function RankRow({ rank, face, name, sub, value, bolt, me, zone, progress }: {
   return (
     <View accessibilityLabel={`${rank}. ${name}${me ? ' (you)' : ''}, ${value}`}
       style={[{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 20,
-        backgroundColor: me ? colors.accentSoft : colors.surface, borderWidth: 1, borderColor: me ? colors.accentBorder : colors.border }, glass]}>
+        backgroundColor: me ? colors.accentSoft : colors.surface, borderWidth: 2, borderColor: me ? colors.accentBorder : colors.border }]}>
       <Text style={{ ...font.bold, width: 24, fontSize: 14, color: zone === 'down' ? colors.trackRed : colors.muted }}>
         {String(rank).padStart(2, '0')}
       </Text>

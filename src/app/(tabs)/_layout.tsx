@@ -1,27 +1,30 @@
 import { Tabs } from 'expo-router';
 import React from 'react';
 import { Platform, Text, View } from 'react-native';
-import { colors, font, glow, tabBarStyle } from '../../lib/theme';
+import { Glyph, type GlyphName } from '../../components/glyphs';
+import { colors, drop, font, tabBarStyle } from '../../lib/theme';
 
-// Floating frosted pill tab bar: quiet text labels with a small dot under the active one,
-// and a glowing lime Run pill in the middle. The active tab glows in the accent.
-const textGlow = Platform.OS === 'web'
-  ? ({ textShadow: `0 0 10px ${colors.accent}88` } as object)
-  : { textShadowColor: `${colors.accent}88`, textShadowRadius: 8, textShadowOffset: { width: 0, height: 0 } };
+// Chunky cream tab bar: each tab is a big rounded button with an outlined icon; the active one fills
+// with a watercolour tint and an ink outline. Run is a raised roof-red disc in the middle.
+const ICONS: Record<string, GlyphName> = { Home: 'home', Squad: 'users', League: 'trophy', You: 'shirt' };
+const TINTS: Record<string, string> = { Home: colors.mint, Squad: colors.skyTint, League: colors.lemon, You: colors.peach };
+
 function TabLabel({ title, focused }: { title: string; focused: boolean }) {
   return (
-    <View style={{ alignItems: 'center', gap: 5 }}>
-      <Text style={[{ ...font.semi, fontSize: 14, color: focused ? colors.accent : colors.muted }, focused && textGlow]}>{title}</Text>
-      <View style={[{ width: 4, height: 4, borderRadius: 2, backgroundColor: focused ? colors.accent : 'transparent' }, focused && glow(colors.accent, 8)]} />
+    <View style={{ alignItems: 'center', justifyContent: 'center', gap: 1, width: 62, height: 54, borderRadius: 16,
+      borderWidth: 2, borderColor: focused ? colors.border : 'transparent', backgroundColor: focused ? TINTS[title] : 'transparent' }}>
+      <Glyph name={ICONS[title]} size={22} color={focused ? colors.ink : colors.muted} width={2.4} />
+      <Text style={{ ...font.heavy, fontSize: 12, color: focused ? colors.ink : colors.muted }}>{title}</Text>
     </View>
   );
 }
 
 function RunPill({ focused }: { focused: boolean }) {
   return (
-    <View accessibilityLabel="Run" style={[{ width: 46, height: 46, borderRadius: 23, backgroundColor: colors.accent,
-      alignItems: 'center', justifyContent: 'center', opacity: focused ? 1 : 0.95 }, glow(colors.accent, 16)]}>
-      <View style={{ width: 18, height: 18, borderRadius: 9, borderWidth: 4, borderColor: colors.onAccent }} />
+    <View accessibilityLabel="Run" style={[{ width: 66, height: 66, borderRadius: 33, backgroundColor: colors.roof, marginTop: -26,
+      borderWidth: 3, borderColor: colors.border, alignItems: 'center', justifyContent: 'center',
+      transform: [{ scale: focused ? 1.04 : 1 }] }, drop(4)]}>
+      <Glyph name="run" size={30} color={colors.white} width={2.6} />
     </View>
   );
 }
@@ -42,7 +45,7 @@ export default function TabsLayout() {
         tabBarStyle,
         tabBarIcon: () => null,
         tabBarIconStyle: { display: 'none' },
-        tabBarItemStyle: { justifyContent: 'center', alignItems: 'center', height: 62, paddingTop: Platform.OS === 'web' ? 8 : 0 },
+        tabBarItemStyle: { justifyContent: 'center', alignItems: 'center', height: 68, paddingTop: Platform.OS === 'web' ? 6 : 0, overflow: 'visible' },
         sceneStyle: { backgroundColor: colors.bg },
       }}
     >

@@ -6,7 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import React, { useEffect, useState } from 'react';
 import { Animated, Easing, Platform, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, G, Path } from 'react-native-svg';
-import { colors, font, glow } from '../lib/theme';
+import { colors, font } from '../lib/theme';
 import { Badge, type GlyphName } from './glyphs';
 import { GameIcon, type IconName } from './icons';
 
@@ -35,7 +35,7 @@ export function LevelShield({ level, size = 56, pct = 1 }: { level: number; size
 }
 
 // ---------- animated progress bar ----------
-export function XPBar({ pct, label, height = 8, colorsFrom = ['#B4E255', '#E4FFA0'] as const, style }: {
+export function XPBar({ pct, label, height = 8, colorsFrom = ['#6FA83A', '#A6D162'] as const, style }: {
   pct: number; label?: string; height?: number; colorsFrom?: readonly [string, string]; style?: StyleProp<ViewStyle>;
 }) {
   const w = useState(() => new Animated.Value(0))[0];
@@ -44,8 +44,8 @@ export function XPBar({ pct, label, height = 8, colorsFrom = ['#B4E255', '#E4FFA
   }, [pct, w]);
   return (
     <View style={[{ gap: 6 }, style]}>
-      <View style={{ height, borderRadius: height / 2, backgroundColor: colors.line }}>
-        <Animated.View style={{ height: '100%', borderRadius: height / 2, overflow: 'hidden', ...(glow(colorsFrom[1], 12) as object), width: w.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }}>
+      <View style={{ height: height + 4, borderRadius: (height + 4) / 2, backgroundColor: colors.line, borderWidth: 2, borderColor: colors.border, overflow: 'hidden' }}>
+        <Animated.View style={{ height: '100%', borderRadius: height / 2, overflow: 'hidden', width: w.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }}>
           <LinearGradient colors={colorsFrom} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
         </Animated.View>
       </View>
@@ -80,7 +80,7 @@ export function Mission({ icon, title, progress, goal, reward, unit = '' }: {
           <Text style={[s.missionTitle, done && { color: colors.inkSoft }]} numberOfLines={1}>{title}</Text>
           <Text style={[s.missionReward, done && { color: colors.ok }]}>{done ? 'Done' : `+${reward} XP`}</Text>
         </View>
-        <XPBar pct={shown / goal} height={6} colorsFrom={done ? ['#2BB673', '#3DD68C'] : ['#B4E255', '#E4FFA0']}
+        <XPBar pct={shown / goal} height={6} colorsFrom={done ? ['#3E9A4A', '#62B86A'] : ['#6FA83A', '#A6D162']}
           label={`${Number.isInteger(shown) ? shown : shown.toFixed(1)} of ${goal}${unit}`} />
       </View>
     </View>
@@ -94,7 +94,7 @@ export function RankMedal({ rank, size = 30 }: { rank: number; size?: number }) 
   const m = MEDALS[rank as 1 | 2 | 3];
   return (
     <View style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center',
-      backgroundColor: m ?? 'transparent' }}>
+      backgroundColor: m ?? 'transparent', borderWidth: m ? 2 : 0, borderColor: colors.border }}>
       <Text style={{ color: m ? '#17130B' : colors.muted, fontSize: size * 0.46, ...font.display }}>{rank}</Text>
     </View>
   );
@@ -184,8 +184,8 @@ export function Ribbon({ title, right }: { title: string; right?: React.ReactNod
 }
 
 const s = StyleSheet.create({
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.surface2, borderRadius: 999, paddingVertical: 6,
-    paddingHorizontal: 12, borderWidth: 1, borderColor: colors.border },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.surface, borderRadius: 999, paddingVertical: 6,
+    paddingHorizontal: 12, borderWidth: 2, borderColor: colors.border },
   chipText: { color: colors.ink, fontSize: 14, ...font.heavy, fontVariant: ['tabular-nums'] },
   mission: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
   missionTitle: { color: colors.ink, fontSize: 15, ...font.heavy, flexShrink: 1 },

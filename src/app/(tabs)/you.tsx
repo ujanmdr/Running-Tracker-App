@@ -105,7 +105,7 @@ export default function You() {
   }
 
   return (
-    <Screen>
+    <Screen hud>
       <Row style={{ gap: 12 }}>
         <ProfileAvatar size={96} photoUrl={profilePhoto(p)} layers={a?.layers} kit={squad.data?.squad.primary_color}
           kitTrim={squad.data?.squad.secondary_color} fitness={fitness.data?.fitness ?? 0} />

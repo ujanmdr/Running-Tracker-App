@@ -24,7 +24,7 @@ export default function SquadTab() {
   if (q.isLoading) return <Screen><Loading /></Screen>;
   if (!squad) {
     return (
-      <Screen>
+      <Screen hud>
         <H1>Squad</H1>
         <Empty title="Run for a team" body="Squads of 5 to 10 runners share a weekly km target in their city's division. The best 5 runners' kilometres count, and covering the whole target earns the top points.">
           <View style={{ alignSelf: 'stretch', gap: 8 }}>
@@ -55,7 +55,7 @@ export default function SquadTab() {
   const count = members.data?.length ?? 0;
 
   return (
-    <Screen>
+    <Screen hud>
       <Row style={{ gap: 14 }}>
         <Badge3D badge={squad.badge} primary={squad.primary_color} secondary={squad.secondary_color} size={84} logoUrl={squadLogo(squad, true)} />
         <View style={{ flex: 1 }}>

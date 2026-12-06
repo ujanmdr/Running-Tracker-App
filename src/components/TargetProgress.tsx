@@ -31,7 +31,7 @@ export function TargetProgress({ km, target, compact }: { km: number; target: nu
         <View style={[{ width: `${Math.max(2, Math.min(100, pct))}%`, height: '100%', borderRadius: 5, backgroundColor: color }, glow(color, 10)]} />
         {TICKS.map((t) => (
           <View key={t} pointerEvents="none" style={{ position: 'absolute', left: `${t}%`, top: 2, bottom: 2, width: 2, marginLeft: -1,
-            borderRadius: 1, backgroundColor: pct >= t ? '#00000055' : '#FFFFFF33' }} />
+            borderRadius: 1, backgroundColor: pct >= t ? '#3A2A1C66' : '#3A2A1C26' }} />
         ))}
       </View>
       {compact ? null : (
