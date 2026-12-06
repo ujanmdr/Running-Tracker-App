@@ -28,6 +28,8 @@ const VILLAGE = require('../../../assets/scene/village-strip.jpg');
 const VILLAGE_PATH = require('../../../assets/scene/village-path.png');
 const PATH_TOP = 594 / 720;
 const STRIP = { w: 3947, h: 720, ground: 0.875 };
+/** Grass colour along the bottom edge of the path art, used to extend the ground on tall screens. */
+const MEADOW = '#6A6836';
 /** How fast the path slides past, as a share of the runner's own speed (1 = feet locked to the path). */
 const BG_SPEED = 0.5;
 /** The village and mountains behind the path move slower, for depth. */
@@ -38,6 +40,11 @@ const RUNNER_ZOOM = 1.3;
 const SCENE_ZOOM = 1.1;
 /** Height to draw the village at: on Home it fills the scene; in the studio the path sits at 47% height. */
 const stripH = (h: number, studio: boolean) => (studio ? (0.47 * h) / STRIP.ground : h);
+/** Painting height, with the full-screen option that pins the path at `groundAt` of the height. */
+const paintH = (h: number, studio: boolean, groundAt?: number) => (groundAt ? (groundAt * h) / STRIP.ground : stripH(h, studio));
+/** Runner height in screen px: a share of the scene height (capped by width on tall full-screen scenes). */
+const runnerHeight = (size: { w: number; h: number }, studio: boolean, groundAt?: number) =>
+  Math.max(90, groundAt ? Math.min(size.h * 0.2, size.w * 0.42) : size.h * (studio ? 0.3 : 0.25));
 
 type Props = {
   layers?: Layers | null; kit?: string; kitTrim?: string; fitness?: number; mood?: string;
@@ -46,6 +53,9 @@ type Props = {
   character?: 'sheet' | 'pixel';
   /** run only while the user is really running (from the live run recorder) instead of the demo loop */
   followRun?: boolean;
+  /** Full-screen use (Run tab): put the runner's feet at this share of the height and fill the
+   *  ground below the painting with grass, so floating buttons sit on the meadow, not on the runner. */
+  groundAt?: number;
 };
 
 /** Scene speed (world units/s) per m/s of real speed: 3.2 m/s (a 5:13/km jog) is a run, 4.5+ m/s a sprint. */
@@ -146,7 +156,7 @@ function Layer({ tile, offset, x0, vbW }: { tile: Tile; offset: number; x0: numb
 // ---- the scene ---------------------------------------------------------------------------------
 type Step = 'stand' | 'wave' | 'run' | 'rest' | 'turn' | 'unturn';
 
-export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 'home', character = 'sheet', followRun = false }: Props) {
+export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 'home', character = 'sheet', followRun = false, groundAt }: Props) {
   const sheet = character === 'sheet';
   const studio = variant === 'studio';
   const [size, setSize] = React.useState<{ w: number; h: number } | null>(null);
@@ -275,9 +285,8 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
   // the same fit as below, for the scroll loop: px per world unit and the village tile width
   React.useEffect(() => {
     if (!size || size.h <= 0) return;
-    const runnerPx = Math.max(90, size.h * (studio ? 0.3 : 0.25));
-    bgFit.current = { k: runnerPx / 40, tile: Math.round((STRIP.w * stripH(size.h, studio)) / STRIP.h) };
-  }, [size, studio]);
+    bgFit.current = { k: runnerHeight(size, studio, groundAt) / 40, tile: Math.round((STRIP.w * paintH(size.h, studio, groundAt)) / STRIP.h) };
+  }, [size, studio, groundAt]);
 
   const onLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
@@ -289,7 +298,7 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
   let overlay = null;
   if (size && size.w > 0 && size.h > 0) {
     // fit: runner height (~40 units) as a share of the screen, feet and centre placed per variant
-    const runnerPx = Math.max(90, size.h * (studio ? 0.3 : 0.25));
+    const runnerPx = runnerHeight(size, studio, groundAt);
     const k = runnerPx / 40;
     const vbW = size.w / k, vbH = size.h / k;
     const x0 = -(studio ? 0.5 : size.w < 520 ? 0.68 : 0.62) * vbW;
@@ -298,7 +307,7 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
     if (sheet) {
       // the illustrated runner stands on the village's stone path; the painting fills the height
       const s = (runnerPx * (studio ? 1.1 : size.w < 520 ? 1.2 : 1.5) * RUNNER_ZOOM) / SHEET.cellH; // screen px per sheet px
-      const imgH = stripH(size.h, studio);
+      const imgH = paintH(size.h, studio, groundAt);
       const tileW = Math.round((STRIP.w * imgH) / STRIP.h);
       const footX = -x0 * k, footY = STRIP.ground * imgH - view.lift * k;
       overlay = (
@@ -332,6 +341,7 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
                   <Image key={i} source={VILLAGE_PATH} style={{ width: tileW, height: pathH }} />
                 ))}
               </Animated.View>
+              {groundAt ? <View style={{ position: 'absolute', left: -size.w, right: -size.w, top: imgH - 2, height: size.h, backgroundColor: MEADOW }} /> : null}
               <VillageFx layer="back" motion={motion} width={size.w} height={imgH} footX={footX} footY={groundY} scale={s} />
               {overlay}
               {studio ? null : <VillageFx layer="front" motion={motion} width={size.w} height={imgH} footX={footX} footY={groundY} scale={s} />}
