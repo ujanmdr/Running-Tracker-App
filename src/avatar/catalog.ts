@@ -1,5 +1,5 @@
 // Starter cosmetic items. Cosmetic only: nothing here changes points.
-export type Slot = 'skin' | 'hair' | 'hairColor' | 'eyes' | 'headwear' | 'eyewear' | 'shoes' | 'kit';
+export type Slot = 'skin' | 'top' | 'bottom' | 'hair' | 'hairColor' | 'eyes' | 'headwear' | 'eyewear' | 'shoes' | 'kit';
 
 export type Item = { id: string; slot: Slot; name: string; unlock: number; value?: string };
 
@@ -12,6 +12,16 @@ export const ITEMS: Item[] = [
   { id: 'skin5', slot: 'skin', name: 'Tone 5', unlock: 1, value: '#8D4A21' },
   { id: 'skin6', slot: 'skin', name: 'Tone 6', unlock: 1, value: '#5C3317' },
   // hair styles
+  { id: 'top_tee', slot: 'top', name: 'T-shirt', unlock: 1 },
+  { id: 'top_singlet', slot: 'top', name: 'Singlet', unlock: 1 },
+  { id: 'top_long', slot: 'top', name: 'Long sleeve', unlock: 2 },
+  { id: 'top_hoodie', slot: 'top', name: 'Hoodie', unlock: 3 },
+  { id: 'top_jacket', slot: 'top', name: 'Track jacket', unlock: 5 },
+
+  { id: 'bot_shorts', slot: 'bottom', name: 'Shorts', unlock: 1 },
+  { id: 'bot_tights', slot: 'bottom', name: 'Tights', unlock: 1 },
+  { id: 'bot_pants', slot: 'bottom', name: 'Track pants', unlock: 3 },
+
   { id: 'short', slot: 'hair', name: 'Short', unlock: 1 },
   { id: 'buzz', slot: 'hair', name: 'Buzz', unlock: 1 },
   { id: 'ponytail', slot: 'hair', name: 'Ponytail', unlock: 1 },
@@ -38,6 +48,9 @@ export const ITEMS: Item[] = [
   { id: 'hw_cap', slot: 'headwear', name: 'Cap', unlock: 3 },
   { id: 'hw_visor', slot: 'headwear', name: 'Visor', unlock: 6 },
   { id: 'hw_beanie', slot: 'headwear', name: 'Beanie', unlock: 10 },
+  { id: 'hw_backcap', slot: 'headwear', name: 'Backwards cap', unlock: 2 },
+  { id: 'hw_bucket', slot: 'headwear', name: 'Bucket hat', unlock: 4 },
+  { id: 'hw_bobble', slot: 'headwear', name: 'Bobble beanie', unlock: 12 },
   // eyewear
   { id: 'ew_none', slot: 'eyewear', name: 'None', unlock: 1 },
   { id: 'ew_glasses', slot: 'eyewear', name: 'Glasses', unlock: 1 },
@@ -60,12 +73,12 @@ export const ITEMS: Item[] = [
 export type Layers = Partial<Record<Slot, string>>;
 
 export const DEFAULT_LAYERS: Required<Layers> = {
-  skin: 'skin2', hair: 'short', hairColor: 'hc_brown', eyes: 'eyes_round',
+  skin: 'skin2', top: 'top_tee', bottom: 'bot_shorts', hair: 'short', hairColor: 'hc_brown', eyes: 'eyes_round',
   headwear: 'hw_headband', eyewear: 'ew_none', shoes: 'sh_red', kit: 'kit_blue',
 };
 
 export const SLOT_LABELS: Record<Slot, string> = {
-  skin: 'Skin', hair: 'Hair', hairColor: 'Hair colour', eyes: 'Eyes',
+  skin: 'Skin', top: 'Top', bottom: 'Bottom', hair: 'Hair', hairColor: 'Hair colour', eyes: 'Eyes',
   headwear: 'Headwear', eyewear: 'Eyewear', shoes: 'Shoes', kit: 'Kit',
 };
 

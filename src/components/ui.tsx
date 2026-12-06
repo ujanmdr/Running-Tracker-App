@@ -4,7 +4,7 @@ import {
   type StyleProp, type TextInputProps, type TextStyle, type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, font, glass, glow, radius } from '../lib/theme';
+import { colors, font, glass, glassPanel, glow, radius } from '../lib/theme';
 
 // every screen is opaque (so hidden screens never bleed through); on web the
 // data-bg="page" tag paints the glow, stars and grain on it (CSS in app/_layout)
@@ -41,9 +41,11 @@ export function Body({ children, style, muted }: { children: React.ReactNode; st
   return <Text style={[styles.body, muted && { color: colors.muted }, style]}>{children}</Text>;
 }
 
-export function Card({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={[styles.card, glass, style]}>{children}</View>;
+/** Translucent frosted panel with a thin light border (blurred on web). */
+export function GlassCard({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  return <View style={[styles.card, glassPanel, style]}>{children}</View>;
 }
+export const Card = GlassCard;
 
 export function Button({ title, onPress, variant = 'primary', disabled, loading, style, big }: {
   title: string; onPress?: () => void; variant?: 'primary' | 'secondary' | 'danger' | 'lime' | 'ghost';
@@ -57,7 +59,7 @@ export function Button({ title, onPress, variant = 'primary', disabled, loading,
       onPress={onPress}
       disabled={disabled || loading}
       style={({ pressed }) => [styles.button, big && styles.buttonBig,
-        { backgroundColor: v.bg, borderColor: v.border },
+        { backgroundColor: v.bg, borderColor: v.border }, v.glass && glass, v.glow && !disabled ? glow(colors.accent, 18) : null,
         (disabled || loading) && { opacity: 0.45 },
         pressed && { opacity: 0.8, transform: [{ scale: 0.985 }] }, style]}
     >
@@ -69,11 +71,11 @@ export function Button({ title, onPress, variant = 'primary', disabled, loading,
 }
 
 const buttonVariants = {
-  primary: { bg: colors.accent, fg: colors.onAccent, border: colors.accent },
-  secondary: { bg: colors.surface2, fg: colors.ink, border: colors.border },
-  danger: { bg: colors.surface2, fg: colors.trackRed, border: '#4A2426' },
-  lime: { bg: colors.accent, fg: colors.onAccent, border: colors.accent },
-  ghost: { bg: 'transparent', fg: colors.inkSoft, border: 'transparent' },
+  primary: { bg: colors.accent, fg: colors.onAccent, border: colors.accent, glow: true, glass: false },
+  secondary: { bg: colors.surface2, fg: colors.ink, border: colors.border, glow: false, glass: true },
+  danger: { bg: '#FF6B6B14', fg: colors.danger, border: '#FF6B6B4D', glow: false, glass: true },
+  lime: { bg: colors.accent, fg: colors.onAccent, border: colors.accent, glow: true, glass: false },
+  ghost: { bg: 'transparent', fg: colors.inkSoft, border: 'transparent', glow: false, glass: false },
 };
 
 /** Tinted stat card: small grey label and an icon badge on top, a big bold number underneath. */
@@ -81,7 +83,7 @@ export function Tile({ icon, value, unit, label, tint = colors.surface, style }:
   icon: React.ReactNode; value: string; unit?: string; label: string; tint?: string; style?: StyleProp<ViewStyle>;
 }) {
   return (
-    <View style={[styles.tile, glass, { backgroundColor: tint }, style]}>
+    <View style={[styles.tile, glassPanel, { backgroundColor: tint }, style]}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <Text style={styles.tileLabel}>{label}</Text>
         {typeof icon === 'string' ? <Text style={{ fontSize: 18 }}>{icon}</Text> : icon}
@@ -108,7 +110,7 @@ export function Input(props: TextInputProps & { label?: string }) {
   return (
     <View style={{ gap: 6 }}>
       {label ? <Label>{label}</Label> : null}
-      <TextInput placeholderTextColor={colors.muted} style={[styles.input, style]} {...rest} />
+      <TextInput placeholderTextColor={colors.muted} style={[styles.input, glass, style]} {...rest} />
     </View>
   );
 }
@@ -119,7 +121,7 @@ export function Stat({ value, label, big, light }: { value: string; label: strin
       <Text style={[styles.statValue, big && { fontSize: 64 }, light && { color: colors.white }]} adjustsFontSizeToFit numberOfLines={1}>
         {value}
       </Text>
-      <Text style={[styles.label, light && { color: '#9AA3AE' }]}>{label}</Text>
+      <Text style={[styles.label, light && { color: colors.inkSoft }]}>{label}</Text>
     </View>
   );
 }
@@ -171,11 +173,11 @@ export const styles = StyleSheet.create({
   button: { minHeight: 52, borderRadius: radius.pill, paddingHorizontal: 24, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
   buttonBig: { minHeight: 62 },
   buttonText: { fontSize: 16, ...font.heavy },
-  input: { minHeight: 52, borderWidth: 1, borderColor: colors.border, borderRadius: 16, paddingHorizontal: 16, fontSize: 16, backgroundColor: colors.surface2, color: colors.ink, ...font.semi },
+  input: { minHeight: 52, borderWidth: 1, borderColor: colors.border, borderTopColor: colors.highlight, borderRadius: radius.input, paddingHorizontal: 16, fontSize: 16, backgroundColor: colors.surface2, color: colors.ink, ...font.semi },
   statValue: { fontSize: 24, color: colors.ink, ...font.display, fontVariant: ['tabular-nums'] },
   // small pill tabs: quiet grey text, the selected one sits in a soft frosted pill
-  chip: { minHeight: 36, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: 'transparent', justifyContent: 'center', backgroundColor: 'transparent' },
-  chipOn: { backgroundColor: '#FFFFFF1A', borderColor: '#FFFFFF14' },
+  chip: { minHeight: 36, paddingHorizontal: 14, borderRadius: radius.chip, borderWidth: 1, borderColor: 'transparent', justifyContent: 'center', backgroundColor: 'transparent' },
+  chipOn: { backgroundColor: colors.surface2, borderColor: colors.border, borderTopColor: colors.highlight },
   chipText: { fontSize: 14, color: colors.muted, ...font.semi },
   tile: { flex: 1, borderRadius: radius.tile, padding: 16, gap: 18, minHeight: 116, borderWidth: 1, borderColor: colors.border, justifyContent: 'space-between' },
   tileLabel: { fontSize: 14, color: colors.inkSoft, ...font.semi },

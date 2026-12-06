@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import * as ImagePicker from 'expo-image-picker';
-import { router } from 'expo-router';
+import { goBack } from '../lib/nav';
 import React, { useState } from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
 import { DEFAULT_BADGE, badgeFrom, type BadgeSpec } from '../badge/catalog';
@@ -10,7 +10,7 @@ import { colors } from '../lib/theme';
 import { BadgeEditor } from './BadgeEditor';
 import { Body, Button, Card, Chip, ErrorText, H2, Input, Label, Row, Screen } from './ui';
 
-function base64ToArrayBuffer(b64: string): ArrayBuffer {
+export function base64ToArrayBuffer(b64: string): ArrayBuffer {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -57,7 +57,7 @@ export function SquadForm({ existing }: { existing?: Squad }) {
         await rpc('set_squad_logo', { p_squad: squad.id, p_path: null });
       }
       await qc.invalidateQueries();
-      router.back();
+      goBack('/squad');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
+import { goBack } from '../../lib/nav';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Badge } from '../../components/Badge';
@@ -22,7 +23,7 @@ export default function JoinSquad() {
     try {
       await rpc('join_squad', { p_code: c });
       await qc.invalidateQueries();
-      router.back();
+      goBack('/squad');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

@@ -3,16 +3,16 @@ import { router, useNavigation } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { RouteMap, pointsToLines } from '../../components/RouteMap';
-import { Avatar } from '../../components/Avatar';
-import { Stage3D } from '../../components/Stage3D';
+import { PixelScene } from '../../components/pixel/PixelScene';
 import { Badge } from '../../components/glyphs';
 import { Body, Button, Card, ErrorText, H1, H2, Label, Row, Screen, Stat, Tile } from '../../components/ui';
-import { useMe, useMySquad, useRefreshAll, useWeek } from '../../lib/api';
+import { useFitness, useMe, useMySquad, useRefreshAll, useWeek } from '../../lib/api';
+import { useRunnerStyle } from '../../lib/runnerStyle';
 import { distance, duration, pace } from '../../lib/format';
 import { colors, font, tabBarStyle } from '../../lib/theme';
 import { uploadPending } from '../../tracking/queue';
 import {
-  cancelAcquiring, discard, discardRecoverable, finish, pause, prepare, recoverRun, resume, start, useRecorder,
+  cancelAcquiring, discard, discardRecoverable, finish, pause, prepare, recoverRun, resume, setSimRunning, start, useRecorder,
 } from '../../tracking/recorder';
 
 export default function RunScreen() {
@@ -37,6 +37,8 @@ function PreRun() {
   const me = useMe();
   const squad = useMySquad();
   const week = useWeek();
+  const fitness = useFitness();
+  const style = useRunnerStyle();
   const units = me.data?.profile.units ?? 'km';
   return (
     <Screen>
@@ -44,24 +46,11 @@ function PreRun() {
         <H1 style={{ textAlign: 'center' }}>Let&apos;s go for a run?</H1>
         <Body muted style={{ textAlign: 'center' }}>Every kilometre scores for {squad.data?.squad.name ?? 'you'}.</Body>
       </View>
-      {Platform.OS === 'web' ? (
-        <Stage3D
-          variant="turntable"
-          layers={me.data?.avatar.layers}
-          mood="determined"
-          kit={squad.data?.squad.primary_color}
-          kitTrim={squad.data?.squad.secondary_color}
-          style={{ width: '100%', height: 200, borderRadius: 20, overflow: 'hidden', borderWidth: 1, borderColor: colors.border }}
-        />
-      ) : (
-        <View style={{ alignItems: 'center' }}>
-          <View style={{ position: 'absolute', top: 24, width: 200, height: 200, borderRadius: 100, backgroundColor: colors.accent, opacity: 0.1 }} />
-          <View style={{ zIndex: 1 }}>
-            <Avatar layers={me.data?.avatar.layers} size={150} mood="determined" animate
-              kit={squad.data?.squad.primary_color} kitTrim={squad.data?.squad.secondary_color} />
-          </View>
-        </View>
-      )}
+      {/* your runner waits here, then runs on the live run screen only while you really run */}
+      <View style={[s.scene, { height: 220 }]}>
+        <PixelScene followRun layers={me.data?.avatar.layers} kit={squad.data?.squad.primary_color} kitTrim={squad.data?.squad.secondary_color}
+          fitness={fitness.data?.fitness ?? 0} character={style === 'pixel' ? 'pixel' : 'sheet'} />
+      </View>
       <Row gap={12}>
         <Tile icon={<Badge name="run" size={28} />} label="This week" value={distance((week.data?.km ?? 0) * 1000, units, 1)} unit={units} />
         <Tile icon={<Badge name="coin" color={colors.sun} size={28} />} label="Points" value={String(week.data?.points ?? 0)} />
@@ -125,6 +114,42 @@ function Acquiring() {
   );
 }
 
+/** Your runner, running only while you are (see PixelScene followRun). */
+function LiveRunner() {
+  const me = useMe();
+  const squad = useMySquad();
+  const fitness = useFitness();
+  const style = useRunnerStyle();
+  const st = useRecorder();
+  const label = st.status === 'paused' ? 'Paused' : st.moving ? `Running · ${(st.speed * 3.6).toFixed(1)} km/h` : 'Stopped';
+  return (
+    <View style={s.scene}>
+      <PixelScene followRun layers={me.data?.avatar.layers} kit={squad.data?.squad.primary_color} kitTrim={squad.data?.squad.secondary_color}
+        fitness={fitness.data?.fitness ?? 0} character={style === 'pixel' ? 'pixel' : 'sheet'} />
+      <View style={s.sceneTag} pointerEvents="none">
+        <View style={[s.sceneDot, { backgroundColor: st.moving ? colors.ok : colors.muted }]} />
+        <Text style={s.sceneTagText}>{label}</Text>
+      </View>
+    </View>
+  );
+}
+
+/** Browsers have no real GPS: buttons to make the simulated runner run or stop. */
+function SimControls() {
+  const sim = useRecorder((x) => x.simRunning);
+  return (
+    <Row gap={8} style={{ alignItems: 'center' }}>
+      <Text style={[s.unit, { fontSize: 12 }]}>Test mode:</Text>
+      {([[true, 'Run'], [false, 'Stop']] as const).map(([on, t]) => (
+        <Pressable key={t} accessibilityRole="button" onPress={() => setSimRunning(on)}
+          style={[s.simBtn, sim === on && { backgroundColor: colors.accent, borderColor: colors.accent }]}>
+          <Text style={[s.simText, sim === on && { color: colors.bg }]}>{t}</Text>
+        </Pressable>
+      ))}
+    </Row>
+  );
+}
+
 function LiveRun() {
   const st = useRecorder();
   const me = useMe();
@@ -181,6 +206,9 @@ function LiveRun() {
         <Text style={s.banner}>Keep this screen open. Background recording needs location set to &quot;Always&quot; (and a full app build on Android).</Text>
       ) : null}
 
+      <LiveRunner />
+      {Platform.OS === 'web' && st.status === 'recording' ? <SimControls /> : null}
+
       <View style={{ alignItems: 'center' }}>
         <Text style={s.big} adjustsFontSizeToFit numberOfLines={1}>{distance(st.distance, units)}</Text>
         <Text style={s.unit}>{units === 'mi' ? 'miles' : 'kilometres'}</Text>
@@ -223,8 +251,15 @@ const s = StyleSheet.create({
   title: { color: colors.white, fontSize: 28, ...font.display, textAlign: 'center' },
   state: { color: colors.greenDeep, ...font.heavy, fontSize: 13 },
   banner: { color: '#FFD08A', fontSize: 13, backgroundColor: '#FFB5471A', padding: 10, borderRadius: 14, ...font.semi },
-  big: { color: colors.white, fontSize: 96, ...font.display, fontVariant: ['tabular-nums'] },
+  big: { color: colors.white, fontSize: 72, ...font.display, fontVariant: ['tabular-nums'] },
   unit: { color: colors.muted, fontSize: 14, ...font.semi },
   round: { flex: 1, height: 76, borderRadius: 38, alignItems: 'center', justifyContent: 'center' },
+  scene: { height: 170, borderRadius: 18, overflow: 'hidden', borderWidth: 1, borderColor: colors.border },
+  sceneTag: { position: 'absolute', top: 10, left: 10, flexDirection: 'row', alignItems: 'center', gap: 6,
+    backgroundColor: '#0B1020B3', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
+  sceneDot: { width: 8, height: 8, borderRadius: 4 },
+  sceneTagText: { color: colors.white, fontSize: 12, ...font.heavy },
+  simBtn: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface2 },
+  simText: { color: colors.white, fontSize: 13, ...font.heavy },
   roundText: { color: colors.white, fontSize: 20, ...font.display },
 });

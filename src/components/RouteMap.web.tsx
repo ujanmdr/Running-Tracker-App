@@ -107,6 +107,6 @@ export function geojsonToLines(g: { type: string; coordinates: unknown } | null 
 }
 
 const styles = StyleSheet.create({
-  wrap: { height: 260, borderRadius: 16, overflow: 'hidden', backgroundColor: '#1A1D23' },
+  wrap: { height: 260, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.surfaceSolid, borderWidth: 1, borderColor: colors.border },
   attr: { position: 'absolute', right: 6, bottom: 4, fontSize: 9, color: '#9AA1AC', backgroundColor: '#0D0F13AA', paddingHorizontal: 4 },
 });

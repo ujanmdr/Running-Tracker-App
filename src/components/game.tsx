@@ -35,7 +35,7 @@ export function LevelShield({ level, size = 56, pct = 1 }: { level: number; size
 }
 
 // ---------- animated progress bar ----------
-export function XPBar({ pct, label, height = 8, colorsFrom = ['#A8D84A', '#D9FF8A'] as const, style }: {
+export function XPBar({ pct, label, height = 8, colorsFrom = ['#B4E255', '#E4FFA0'] as const, style }: {
   pct: number; label?: string; height?: number; colorsFrom?: readonly [string, string]; style?: StyleProp<ViewStyle>;
 }) {
   const w = useState(() => new Animated.Value(0))[0];
@@ -80,7 +80,7 @@ export function Mission({ icon, title, progress, goal, reward, unit = '' }: {
           <Text style={[s.missionTitle, done && { color: colors.inkSoft }]} numberOfLines={1}>{title}</Text>
           <Text style={[s.missionReward, done && { color: colors.ok }]}>{done ? 'Done' : `+${reward} XP`}</Text>
         </View>
-        <XPBar pct={shown / goal} height={6} colorsFrom={done ? ['#2BB673', '#3DD68C'] : ['#A8D84A', '#D9FF8A']}
+        <XPBar pct={shown / goal} height={6} colorsFrom={done ? ['#2BB673', '#3DD68C'] : ['#B4E255', '#E4FFA0']}
           label={`${Number.isInteger(shown) ? shown : shown.toFixed(1)} of ${goal}${unit}`} />
       </View>
     </View>

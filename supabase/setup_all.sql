@@ -1342,3 +1342,743 @@ select cron.schedule('trim-raw-points', '30 3 * * 0', $$
   update public.run_routes rr set raw = null
   from public.runs r where r.id = rr.run_id and r.started_at < now() - interval '12 months' and rr.raw is not null;
 $$);
+
+-- ======== migrations/0007_fitness.sql ========
+-- Running League: fitness (the runner's body follows how much you run).
+-- Fitness goes from -1 (fully out of shape) to 0 (race ready). It is replayed from the
+-- last 60 days of runs, rest days and pauses, so it never drifts. The same rules live in
+-- src/lib/fitness.ts for demo mode and tests: keep the two in step.
+--
+-- Three stages: Race ready (full points), Lazy (runs score 90%), Couch mode (80%).
+-- XP and the consistency bonus are never reduced.
+
+-- ---------------- settings ----------------
+alter table public.league_settings
+  add column if not exists fitness_grace_days int not null default 2,        -- idle days in a row before anything changes
+  add column if not exists fitness_decay_days int not null default 12,       -- days from race ready to hibernating
+  add column if not exists fitness_floor numeric not null default 0.80,      -- worst points multiplier
+  add column if not exists fitness_pause_max_days int not null default 21,   -- injured/sick pause budget per 8 weeks
+  add column if not exists comeback_xp int not null default 100;             -- XP for the run that clears heaviness
+
+-- ---------------- per-runner data ----------------
+alter table public.profiles
+  add column if not exists rest_days smallint[] not null default '{}';       -- 0 = Monday .. 6 = Sunday, at most 2
+
+alter table public.runs
+  add column if not exists form_mult numeric not null default 1;             -- multiplier this run scored at
+
+create table if not exists public.fitness_pauses (
+  id bigserial primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  starts_on date not null,
+  ends_on date not null check (ends_on >= starts_on),
+  created_at timestamptz not null default now()
+);
+create index if not exists fitness_pauses_user_idx on public.fitness_pauses (user_id, ends_on);
+
+alter table public.fitness_pauses enable row level security;
+create policy "own pauses" on public.fitness_pauses for select to authenticated using (user_id = auth.uid());
+revoke all on public.fitness_pauses from anon;
+
+-- ---------------- the replay ----------------
+create or replace function internal.fitness_mult(p_f numeric, p_floor numeric) returns numeric
+language sql immutable as $$
+  select case when p_f >= 0 then 1.0
+              when -p_f <= 0.5 then greatest(p_floor, 0.90)
+              else greatest(p_floor, 0.80) end
+$$;
+
+create or replace function internal.fitness_tier(p_f numeric) returns text
+language sql immutable as $$
+  select case when p_f >= 0 then 'race_ready'
+              when -p_f <= 0.5 then 'lazy'
+              else 'couch' end
+$$;
+
+-- Replays fitness up to the end of p_day (UTC).
+-- Returns { fitness, start_of_day, idle_days, mult, run_mult: { run_id: multiplier } } where run_mult
+-- covers the runs on p_day itself.
+create or replace function internal.fitness_state(p_user uuid, p_day date)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare
+  s public.league_settings := internal.settings();
+  v_start date := p_day - 60;
+  v_rest smallint[];
+  v_joined date;
+  d date;
+  f numeric := 0;
+  idle int := 0;
+  v_sod numeric := 0;
+  v_qual boolean;
+  v_km numeric;
+  v_map jsonb := '{}'::jsonb;
+  v_active boolean := true;
+  r record;
+begin
+  select rest_days, (created_at at time zone 'UTC')::date into v_rest, v_joined from public.profiles where id = p_user;
+  -- a new runner is race ready until their first run; the idle clock starts after it
+  if v_joined > v_start then v_start := v_joined; v_active := false; end if;
+  d := v_start;
+  while d <= p_day loop
+    if v_active and not (((extract(isodow from d)::int - 1)::smallint) = any (coalesce(v_rest, '{}')))
+       and not exists (select 1 from public.fitness_pauses fp where fp.user_id = p_user and d between fp.starts_on and fp.ends_on) then
+      idle := idle + 1;
+      if idle > s.fitness_grace_days then
+        f := greatest(-1, f - 1.0 / s.fitness_decay_days);
+      end if;
+    end if;
+    if d = p_day then v_sod := f; end if;
+    v_qual := false;
+    for r in select id, verified_m, status from public.runs
+             where user_id = p_user and status in ('ok', 'flagged') and (started_at at time zone 'UTC')::date = d
+             order by started_at loop
+      if d = p_day then
+        v_map := v_map || jsonb_build_object(r.id::text, internal.fitness_mult(f, s.fitness_floor));
+      end if;
+      continue when r.status <> 'ok' or r.verified_m < 1000;
+      v_qual := true;
+      v_km := least(r.verified_m, 15000) / 1000.0;
+      if f < 0 then f := least(0, f + 0.35 + 0.05 * v_km); end if;
+    end loop;
+    if v_qual then idle := 0; v_active := true; end if;
+    d := d + 1;
+  end loop;
+  f := round(f, 3);
+  return jsonb_build_object('fitness', f, 'start_of_day', round(v_sod, 3), 'idle_days', idle,
+                            'mult', internal.fitness_mult(f, s.fitness_floor), 'run_mult', v_map);
+end $$;
+
+-- ---------------- scoring: daily cap, then the fitness multiplier ----------------
+create or replace function internal.recompute_day(p_user uuid, p_day date)
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  s public.league_settings := internal.settings();
+  v_left numeric := s.daily_league_cap_m;
+  v_mults jsonb := internal.fitness_state(p_user, p_day)->'run_mult';
+  v_mult numeric;
+  r record;
+  v_league numeric;
+begin
+  for r in select id, verified_m, status from public.runs
+           where user_id = p_user and (started_at at time zone 'UTC')::date = p_day
+           order by started_at loop
+    v_mult := coalesce((v_mults->>r.id::text)::numeric, 1);
+    if r.status = 'ok' then
+      v_league := least(r.verified_m, greatest(v_left, 0));
+      v_left := v_left - v_league;
+    else
+      v_league := 0;
+    end if;
+    update public.runs set league_m = v_league, form_mult = v_mult,
+                           points = floor(v_league * s.points_per_km / 1000.0 * v_mult)::int
+      where id = r.id;
+  end loop;
+  perform internal.refresh_weekly(p_user, internal.week_of(p_day::timestamp at time zone 'UTC'));
+end $$;
+
+-- Comeback XP: called by submit_run after scoring. Pays once, on the run that takes you from below 0 back to 0.
+create or replace function internal.maybe_comeback(p_user uuid, p_run uuid, p_day date, p_before numeric)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare v_after numeric := (internal.fitness_state(p_user, p_day)->>'fitness')::numeric;
+begin
+  if p_before < 0 and v_after >= 0 then
+    perform internal.add_xp(p_user, 'comeback', (internal.settings()).comeback_xp, p_run);
+    return true;
+  end if;
+  return false;
+end $$;
+
+-- ---------------- app-facing functions ----------------
+create or replace function public.my_fitness()
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare
+  s public.league_settings := internal.settings();
+  v_today date := (now() at time zone 'UTC')::date;
+  v_state jsonb;
+  v_pause public.fitness_pauses;
+  v_used int;
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  v_state := internal.fitness_state(auth.uid(), v_today);
+  select * into v_pause from public.fitness_pauses
+    where user_id = auth.uid() and v_today between starts_on and ends_on order by starts_on desc limit 1;
+  select coalesce(sum(ends_on - greatest(starts_on, v_today - 56) + 1), 0) into v_used
+    from public.fitness_pauses where user_id = auth.uid() and ends_on >= v_today - 56;
+  return jsonb_build_object(
+    'fitness', v_state->'fitness', 'tier', internal.fitness_tier((v_state->>'fitness')::numeric),
+    'mult', v_state->'mult', 'idle_days', v_state->'idle_days',
+    'rest_days', (select to_jsonb(coalesce(rest_days, '{}')) from public.profiles where id = auth.uid()),
+    'pause', case when v_pause.id is null then null
+                  else jsonb_build_object('starts_on', v_pause.starts_on, 'ends_on', v_pause.ends_on) end,
+    'pause_days_left', greatest(0, s.fitness_pause_max_days - v_used));
+end $$;
+
+create or replace function public.set_rest_days(p_days int[])
+returns void language plpgsql security definer set search_path = public as $$
+declare v_days smallint[];
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  select coalesce(array_agg(distinct x::smallint order by x::smallint), '{}') into v_days from unnest(p_days) x;
+  if cardinality(v_days) > 2 then raise exception 'Pick at most 2 rest days a week.'; end if;
+  if exists (select 1 from unnest(v_days) x where x < 0 or x > 6) then raise exception 'bad weekday'; end if;
+  update public.profiles set rest_days = v_days where id = auth.uid();
+end $$;
+
+-- Injured or sick: freeze fitness for p_days (2 or more) starting today. A run ends it early.
+create or replace function public.start_fitness_pause(p_days int)
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  s public.league_settings := internal.settings();
+  v_today date := (now() at time zone 'UTC')::date;
+  v_used int;
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  if exists (select 1 from public.fitness_pauses where user_id = auth.uid() and ends_on >= v_today) then
+    raise exception 'You already have a pause running.';
+  end if;
+  select coalesce(sum(ends_on - greatest(starts_on, v_today - 56) + 1), 0) into v_used
+    from public.fitness_pauses where user_id = auth.uid() and ends_on >= v_today - 56;
+  if p_days < 2 then raise exception 'A pause is at least 2 days.'; end if;
+  if p_days > s.fitness_pause_max_days - v_used then
+    raise exception 'You have % pause days left in the last 8 weeks.', greatest(0, s.fitness_pause_max_days - v_used);
+  end if;
+  insert into public.fitness_pauses (user_id, starts_on, ends_on) values (auth.uid(), v_today, v_today + p_days - 1);
+end $$;
+
+create or replace function internal.end_pause(p_user uuid, p_day date)
+returns void language sql security definer set search_path = public as $$
+  delete from public.fitness_pauses where user_id = p_user and starts_on >= p_day;
+  update public.fitness_pauses set ends_on = p_day - 1 where user_id = p_user and p_day between starts_on and ends_on;
+$$;
+
+create or replace function public.end_fitness_pause()
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  perform internal.end_pause(auth.uid(), (now() at time zone 'UTC')::date);
+end $$;
+
+-- ---------------- submit_run: end any pause, then pay comeback XP ----------------
+-- submit_run itself is unchanged apart from the wrapper below, so the anti-cheat code stays in one place.
+alter function public.submit_run(jsonb) rename to submit_run_core;
+revoke execute on function public.submit_run_core(jsonb) from public, anon, authenticated;
+
+create or replace function public.submit_run(p jsonb)
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+declare
+  v_user uuid := auth.uid();
+  v_day date := (((p->>'started_at')::timestamptz) at time zone 'UTC')::date;
+  v_before numeric;
+  v_res jsonb;
+  v_comeback boolean := false;
+  v_run public.runs;
+begin
+  if v_user is null then raise exception 'not signed in'; end if;
+  v_before := (internal.fitness_state(v_user, v_day)->>'fitness')::numeric;
+  v_res := public.submit_run_core(p);
+  if coalesce((v_res->>'duplicate')::boolean, false) then return v_res; end if;
+  if v_res->>'status' = 'ok' then
+    perform internal.end_pause(v_user, v_day);
+    perform internal.recompute_day(v_user, v_day);
+    v_comeback := internal.maybe_comeback(v_user, (v_res->>'id')::uuid, v_day, v_before);
+  end if;
+  select * into v_run from public.runs where id = (v_res->>'id')::uuid;
+  return v_res || jsonb_build_object(
+    'points', v_run.points, 'form_mult', v_run.form_mult, 'comeback', v_comeback,
+    'fitness_before', v_before,
+    'fitness_after', (internal.fitness_state(v_user, v_day)->>'fitness')::numeric,
+    'level', (select level from public.avatars where user_id = v_user),
+    'total_xp', (select xp from public.avatars where user_id = v_user));
+end $$;
+
+-- ---------------- squad list: show each runner's fitness ----------------
+drop function if exists public.squad_week_breakdown(uuid, date);
+create or replace function public.squad_week_breakdown(p_squad uuid, p_week date default null)
+returns table (user_id uuid, handle text, display_name text, km numeric, points int, bonus int, run_days int, counts boolean,
+               layers jsonb, fitness numeric, paused boolean)
+language sql stable security definer set search_path = public as $$
+  with w as (
+    select ws.user_id, sum(ws.km) km, sum(ws.points)::int points, max(ws.bonus) bonus, max(ws.run_days) run_days
+    from public.weekly_scores ws
+    where ws.squad_id = p_squad and ws.week_start = coalesce(p_week, internal.current_week())
+    group by ws.user_id
+  ), members as (
+    select m.user_id from public.squad_members m where m.squad_id = p_squad and m.left_at is null
+    union select user_id from w
+  )
+  select m.user_id, p.handle, p.display_name, coalesce(w.km, 0), coalesce(w.points, 0), coalesce(w.bonus, 0), coalesce(w.run_days, 0),
+         coalesce(rank() over (order by coalesce(w.points, 0) + coalesce(w.bonus, 0) desc) <= (internal.settings()).squad_top_n
+                  and coalesce(w.points, 0) > 0, false),
+         av.layers,
+         (internal.fitness_state(m.user_id, (now() at time zone 'UTC')::date)->>'fitness')::numeric,
+         exists (select 1 from public.fitness_pauses fp where fp.user_id = m.user_id
+                 and (now() at time zone 'UTC')::date between fp.starts_on and fp.ends_on)
+  from members m join public.profiles p on p.id = m.user_id left join w on w.user_id = m.user_id
+  left join public.avatars av on av.user_id = m.user_id
+  order by coalesce(w.points, 0) + coalesce(w.bonus, 0) desc
+$$;
+
+-- ---------------- grants ----------------
+revoke all on all functions in schema internal from public, anon;
+revoke execute on function public.my_fitness() from public, anon;
+revoke execute on function public.set_rest_days(int[]) from public, anon;
+revoke execute on function public.start_fitness_pause(int) from public, anon;
+revoke execute on function public.end_fitness_pause() from public, anon;
+revoke execute on function public.submit_run(jsonb) from public, anon;
+revoke execute on function public.squad_week_breakdown(uuid, date) from public, anon;
+grant execute on function public.my_fitness() to authenticated;
+grant execute on function public.set_rest_days(int[]) to authenticated;
+grant execute on function public.start_fitness_pause(int) to authenticated;
+grant execute on function public.end_fitness_pause() to authenticated;
+grant execute on function public.submit_run(jsonb) to authenticated;
+grant execute on function public.squad_week_breakdown(uuid, date) to authenticated;
+
+-- ======== migrations/0008_profile_photos.sql ========
+-- Running League: profile photos.
+-- A runner's picture is their uploaded photo if they have one, otherwise the photo from their sign-in
+-- provider (Google puts it in the auth user's metadata as avatar_url / picture). With neither, the app
+-- shows a 3D headshot of their character.
+
+alter table public.profiles
+  add column if not exists photo_path text,          -- uploaded photo in the profile-photos bucket: <user_id>/<file>
+  add column if not exists provider_photo_url text;  -- from Google (or another provider), refreshed on each sign-in
+
+-- copy the provider photo from auth metadata on sign-up and whenever it changes
+create or replace function internal.sync_provider_photo() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_url text := coalesce(new.raw_user_meta_data->>'avatar_url', new.raw_user_meta_data->>'picture');
+begin
+  if v_url is not null and v_url ~ '^https://' then
+    update public.profiles set provider_photo_url = v_url where id = new.id and provider_photo_url is distinct from v_url;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_photo on auth.users;
+create trigger on_auth_user_photo after insert or update of raw_user_meta_data on auth.users
+  for each row execute function internal.sync_provider_photo();
+
+-- backfill anyone who already signed in with a provider
+update public.profiles p set provider_photo_url = coalesce(u.raw_user_meta_data->>'avatar_url', u.raw_user_meta_data->>'picture')
+from auth.users u
+where u.id = p.id and p.provider_photo_url is null
+  and coalesce(u.raw_user_meta_data->>'avatar_url', u.raw_user_meta_data->>'picture') ~ '^https://';
+
+-- uploaded photos: public bucket, each runner writes only inside their own folder
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('profile-photos', 'profile-photos', true, 2097152, array['image/png','image/jpeg','image/webp'])
+on conflict (id) do nothing;
+
+create policy "runners upload own photo" on storage.objects for insert to authenticated
+  with check (bucket_id = 'profile-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "runners replace own photo" on storage.objects for update to authenticated
+  using (bucket_id = 'profile-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "runners delete own photo" on storage.objects for delete to authenticated
+  using (bucket_id = 'profile-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- point the profile at an uploaded photo (or null to go back to Google / the 3D headshot)
+create or replace function public.set_profile_photo(p_path text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  if p_path is not null and split_part(p_path, '/', 1) <> auth.uid()::text then raise exception 'bad photo path'; end if;
+  update public.profiles set photo_path = p_path where id = auth.uid();
+end $$;
+revoke execute on function public.set_profile_photo(text) from public, anon;
+grant execute on function public.set_profile_photo(text) to authenticated;
+revoke all on all functions in schema internal from public, anon;
+
+-- squad list: add each runner's photo
+drop function if exists public.squad_week_breakdown(uuid, date);
+create or replace function public.squad_week_breakdown(p_squad uuid, p_week date default null)
+returns table (user_id uuid, handle text, display_name text, km numeric, points int, bonus int, run_days int, counts boolean,
+               layers jsonb, fitness numeric, paused boolean, photo_path text, provider_photo_url text)
+language sql stable security definer set search_path = public as $$
+  with w as (
+    select ws.user_id, sum(ws.km) km, sum(ws.points)::int points, max(ws.bonus) bonus, max(ws.run_days) run_days
+    from public.weekly_scores ws
+    where ws.squad_id = p_squad and ws.week_start = coalesce(p_week, internal.current_week())
+    group by ws.user_id
+  ), members as (
+    select m.user_id from public.squad_members m where m.squad_id = p_squad and m.left_at is null
+    union select user_id from w
+  )
+  select m.user_id, p.handle, p.display_name, coalesce(w.km, 0), coalesce(w.points, 0), coalesce(w.bonus, 0), coalesce(w.run_days, 0),
+         coalesce(rank() over (order by coalesce(w.points, 0) + coalesce(w.bonus, 0) desc) <= (internal.settings()).squad_top_n
+                  and coalesce(w.points, 0) > 0, false),
+         av.layers,
+         (internal.fitness_state(m.user_id, (now() at time zone 'UTC')::date)->>'fitness')::numeric,
+         exists (select 1 from public.fitness_pauses fp where fp.user_id = m.user_id
+                 and (now() at time zone 'UTC')::date between fp.starts_on and fp.ends_on),
+         p.photo_path, p.provider_photo_url
+  from members m join public.profiles p on p.id = m.user_id left join w on w.user_id = m.user_id
+  left join public.avatars av on av.user_id = m.user_id
+  order by coalesce(w.points, 0) + coalesce(w.bonus, 0) desc
+$$;
+revoke execute on function public.squad_week_breakdown(uuid, date) from public, anon;
+grant execute on function public.squad_week_breakdown(uuid, date) to authenticated;
+
+-- ======== migrations/0009_league_faces.sql ========
+-- Running League: faces on the league screen.
+-- leaderboard() now also returns each runner's photo and character (for the podium and rows) and
+-- each squad's custom logo; my_division() also says how many tiers the season has (for the tier row).
+
+drop function if exists public.leaderboard(text, bigint, text, text, int);
+create or replace function public.leaderboard(p_scope text, p_region bigint, p_period text default 'week',
+                                              p_kind text default 'runner', p_limit int default 50)
+returns table (rank bigint, id uuid, name text, sub text, km numeric, points bigint, badge jsonb,
+               primary_color text, secondary_color text, is_me boolean,
+               layers jsonb, photo_path text, provider_photo_url text, logo_path text, logo_status text)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_from date := case p_period when 'week' then internal.current_week()
+                               when 'season' then internal.current_week() - 7 * ((internal.settings()).season_weeks - 1)
+                               else '2000-01-01'::date end;
+begin
+  if p_scope not in ('city','province','country') then raise exception 'bad scope'; end if;
+  if p_kind = 'squad' then
+    return query
+      with sq as (
+        select s.* from public.squads s join internal.city_tree t on t.city_id = s.region_id
+        where case p_scope when 'city' then t.city_id when 'province' then t.province_id else t.country_id end = p_region
+      ), weeks as (
+        select distinct w.squad_id, w.week_start from public.weekly_scores w
+        where w.squad_id in (select sq.id from sq) and w.week_start >= v_from
+      ), totals as (
+        select wk.squad_id, sum(internal.squad_week_score(wk.squad_id, wk.week_start))::bigint as pts,
+               (select sum(w.km) from public.weekly_scores w where w.squad_id = wk.squad_id and w.week_start >= v_from) as km
+        from weeks wk group by wk.squad_id
+      )
+      select rank() over (order by tt.pts desc), sq.id, sq.name,
+             (select count(*) || ' runners' from public.squad_members m where m.squad_id = sq.id and m.left_at is null),
+             round(tt.km, 1), tt.pts, sq.badge, sq.primary_color, sq.secondary_color,
+             sq.id = internal.active_squad(auth.uid()),
+             null::jsonb, null::text, null::text, sq.logo_path, sq.logo_status
+      from totals tt join sq on sq.id = tt.squad_id
+      where tt.pts > 0
+      order by tt.pts desc limit p_limit;
+  else
+    return query
+      with ppl as (
+        select p.* from public.profiles p join internal.city_tree t on t.city_id = p.home_city_id
+        where case p_scope when 'city' then t.city_id when 'province' then t.province_id else t.country_id end = p_region
+          and (p.birth_year <= extract(year from now())::int - 18 or p.id = auth.uid())
+      ), totals as (
+        select w.user_id, sum(w.km) as km, sum(w.points + w.bonus)::bigint as pts
+        from public.weekly_scores w where w.user_id in (select ppl.id from ppl) and w.week_start >= v_from
+        group by w.user_id
+      )
+      select rank() over (order by tt.km desc), ppl.id, coalesce(ppl.display_name, ppl.handle),
+             (select s.name from public.squads s where s.id = internal.active_squad(ppl.id)),
+             round(tt.km, 1), tt.pts, null::jsonb, null::text, null::text, ppl.id = auth.uid(),
+             av.layers, ppl.photo_path, ppl.provider_photo_url, null::text, null::text
+      from totals tt join ppl on ppl.id = tt.user_id
+      left join public.avatars av on av.user_id = ppl.id
+      where tt.km > 0
+      order by tt.km desc limit p_limit;
+  end if;
+end $$;
+revoke execute on function public.leaderboard(text, bigint, text, text, int) from public, anon;
+grant execute on function public.leaderboard(text, bigint, text, text, int) to authenticated;
+
+create or replace function public.my_division()
+returns jsonb language sql stable security definer set search_path = public as $$
+  with d as (
+    select dv.id, dv.name, dv.tier, dv.season_id, se.number, se.starts_on, se.ends_on, se.status
+    from public.division_squads ds
+    join public.divisions dv on dv.id = ds.division_id
+    join public.seasons se on se.id = dv.season_id
+    where ds.squad_id = internal.active_squad(auth.uid())
+    order by se.starts_on desc limit 1
+  )
+  select (select jsonb_build_object(
+    'division', jsonb_build_object('id', d.id, 'name', d.name, 'tier', d.tier,
+                  'tier_count', (select count(*) from public.divisions x where x.season_id = d.season_id)),
+    'season', jsonb_build_object('number', d.number, 'starts_on', d.starts_on, 'ends_on', d.ends_on, 'status', d.status),
+    'table', (select coalesce(jsonb_agg(jsonb_build_object(
+                'squad_id', ds.squad_id, 'name', s.name, 'badge', s.badge, 'primary_color', s.primary_color, 'secondary_color', s.secondary_color,
+                'played', ds.played, 'won', ds.won, 'drawn', ds.drawn, 'lost', ds.lost, 'pts', ds.pts,
+                'points_for', ds.points_for, 'points_against', ds.points_against, 'final_pos', ds.final_pos)
+                order by ds.pts desc, ds.points_for - ds.points_against desc, ds.points_for desc), '[]')
+              from public.division_squads ds join public.squads s on s.id = ds.squad_id where ds.division_id = d.id),
+    'fixtures', (select coalesce(jsonb_agg(jsonb_build_object(
+                'id', f.id, 'week_no', f.week_no, 'week_start', f.week_start, 'is_final', f.is_final, 'status', f.status,
+                'home', h.name, 'away', a.name, 'home_id', f.home_id, 'away_id', f.away_id,
+                'home_pts', coalesce(f.home_pts, case when f.week_start = internal.current_week() then internal.squad_week_score(f.home_id, f.week_start) end),
+                'away_pts', coalesce(f.away_pts, case when f.week_start = internal.current_week() and f.away_id is not null then internal.squad_week_score(f.away_id, f.week_start) end))
+                order by f.week_no, f.id), '[]')
+              from public.fixtures f left join public.squads h on h.id = f.home_id left join public.squads a on a.id = f.away_id
+              where f.division_id = d.id)
+  ) from d)
+$$;
+
+-- ======== migrations/0010_weekly_targets.sql ========
+-- Running League: weekly km targets instead of fixtures.
+-- Every week each squad has a km target for its division (5 runners x km per runner, easier in the lower
+-- divisions). Reaching all of it earns the top points, reaching part of it earns part of them. The
+-- division table is the sum of those weekly points over the season; there are no head-to-head matches
+-- and no cup final. Mirrors src/lib/league.ts (targetPoints, countedKm, targetKm).
+
+alter table public.league_settings
+  add column if not exists tier_runner_km int[] not null default '{14,12,10,9,8}',  -- km per runner, Premier first; lower tiers reuse the last
+  add column if not exists runner_cap_mult numeric not null default 2;              -- one runner counts for at most this many equal shares
+comment on column public.league_settings.season_weeks is 'weeks in a season, every one scored against the weekly target';
+
+alter table public.division_squads
+  add column if not exists km numeric not null default 0,          -- counted km over the season (tie-break)
+  add column if not exists full_weeks int not null default 0;      -- weeks the target was reached
+
+-- one row per squad per finished week
+create table if not exists public.division_weeks (
+  division_id bigint not null references public.divisions(id) on delete cascade,
+  squad_id uuid not null references public.squads(id) on delete cascade,
+  week_no int not null,
+  week_start date not null,
+  km numeric not null,
+  target_km numeric not null,
+  pts int not null,
+  primary key (division_id, squad_id, week_no)
+);
+alter table public.division_weeks enable row level security;
+drop policy if exists "read division weeks" on public.division_weeks;
+create policy "read division weeks" on public.division_weeks for select to authenticated using (true);
+grant select on public.division_weeks to authenticated;
+
+-- ---------------- scoring ----------------
+create or replace function internal.division_target_km(p_tier int) returns numeric
+language sql stable as $$
+  select (internal.settings()).squad_top_n * (s.t)[least(greatest(p_tier, 1), array_length(s.t, 1))]
+  from (select (internal.settings()).tier_runner_km as t) s
+$$;
+
+-- The squad's km for a week: its best N runners, each capped at runner_cap_mult equal shares of the target.
+create or replace function internal.squad_week_km(p_squad uuid, p_week date, p_target numeric) returns numeric
+language sql stable as $$
+  select coalesce(sum(c), 0) from (
+    select least(sum(km), (internal.settings()).runner_cap_mult * p_target / (internal.settings()).squad_top_n) as c
+    from public.weekly_scores where squad_id = p_squad and week_start = p_week
+    group by user_id order by c desc limit (internal.settings()).squad_top_n
+  ) x
+$$;
+
+-- League points for the share of the target covered (percent): 0 under 25, then 25 -> 15, 50 -> 40,
+-- 75 -> 65, 90 -> 85, 100 -> 100 with straight lines between, and +1 per 2% over, up to 120.
+create or replace function internal.target_points(p_pct numeric) returns int
+language sql immutable as $$
+  select floor(case
+    when p_pct < 25 then 0
+    when p_pct < 50 then 15 + (p_pct - 25)
+    when p_pct < 75 then 40 + (p_pct - 50)
+    when p_pct < 90 then 65 + (p_pct - 75) * 20 / 15
+    when p_pct < 100 then 85 + (p_pct - 90) * 1.5
+    else least(120, 100 + (p_pct - 100) / 2) end + 1e-9)::int
+$$;
+
+grant execute on function internal.division_target_km(int) to authenticated;
+grant execute on function internal.squad_week_km(uuid, date, numeric) to authenticated;
+grant execute on function internal.target_points(numeric) to authenticated;
+
+-- ---------------- seasons ----------------
+drop function if exists internal.schedule_division(bigint, date, int);
+create or replace function public.start_seasons(p_start_now boolean default false)
+returns int language plpgsql security definer set search_path = public as $$
+declare
+  s public.league_settings := internal.settings();
+  v_city record;
+  v_start date;
+  v_season bigint;
+  v_number int;
+  v_prev bigint;
+  v_order uuid[];
+  v_tiers int;
+  v_div bigint;
+  v_size int;
+  v_count int := 0;
+  v_tmp uuid;
+  t int; i int; n int;
+begin
+  if auth.uid() is not null and not internal.is_admin() then raise exception 'admins only'; end if;
+  v_start := case when p_start_now or extract(isodow from now() at time zone 'UTC') = 1
+                  then internal.current_week() else internal.current_week() + 7 end;
+
+  for v_city in
+    select s2.region_id, array_agg(s2.id) as squads
+    from public.squads s2
+    where s2.region_id is not null
+      and (select count(*) from public.squad_members m where m.squad_id = s2.id and m.left_at is null) >= s.min_squad_size
+      and not exists (select 1 from public.seasons se where se.region_id = s2.region_id and se.status = 'active')
+    group by s2.region_id
+    having count(*) >= 2
+  loop
+    select max(number), (array_agg(id order by number desc))[1] into v_number, v_prev
+      from public.seasons where region_id = v_city.region_id;
+    v_number := coalesce(v_number, 0) + 1;
+
+    -- order squads: previous tier and finishing position, with promotion/relegation swaps
+    with prev as (
+      select ds.squad_id, d.tier, coalesce(ds.final_pos, 99) as pos,
+             count(*) over (partition by d.id) as div_n
+      from public.division_squads ds join public.divisions d on d.id = ds.division_id
+      where d.season_id = v_prev
+    ), moved as (
+      select squad_id,
+             case when pos <= 2 and tier > 1 then tier - 0.5           -- promoted
+                  when pos > div_n - 2 and div_n >= 6 then tier + 0.5   -- relegated
+                  else tier end as eff_tier, pos
+      from prev
+    )
+    select array_agg(x.id order by x.eff_tier, x.pos, x.created_at) into v_order
+    from (
+      select sq.id, sq.created_at, coalesce(mv.eff_tier, 1000) as eff_tier, coalesce(mv.pos, 99) as pos
+      from public.squads sq left join moved mv on mv.squad_id = sq.id
+      where sq.id = any(v_city.squads)
+    ) x;
+
+    insert into public.seasons (region_id, number, starts_on, ends_on)
+      values (v_city.region_id, v_number, v_start, v_start + s.season_weeks * 7 - 1)
+      returning id into v_season;
+
+    n := array_length(v_order, 1);
+    v_tiers := greatest(1, n / s.division_size);   -- leftover squads join the last division
+    for t in 1 .. v_tiers loop
+      insert into public.divisions (season_id, tier, name)
+        values (v_season, t, case when t = 1 then 'Premier' else 'Division ' || t end)
+        returning id into v_div;
+      for i in ((t - 1) * s.division_size + 1) .. (case when t = v_tiers then n else t * s.division_size end) loop
+        insert into public.division_squads (division_id, squad_id) values (v_div, v_order[i]);
+      end loop;
+    end loop;
+    v_count := v_count + 1;
+  end loop;
+  return v_count;
+end $$;
+
+-- Locks finished weeks (24 h after the week ends; cron calls this daily): scores each squad against its
+-- division's target, adds it to the table, sets final positions once every week is in, closes the season.
+create or replace function public.finalize_due_weeks()
+returns int language plpgsql security definer set search_path = public as $$
+declare
+  s public.league_settings := internal.settings();
+  r record;
+  v_target numeric; v_km numeric; v_pts int;
+  v_count int := 0;
+begin
+  if auth.uid() is not null and not internal.is_admin() then raise exception 'admins only'; end if;
+
+  for r in
+    select dv.id as division_id, dv.tier, ds.squad_id, se.starts_on, w.n as week_no
+    from public.divisions dv
+    join public.seasons se on se.id = dv.season_id and se.status = 'active'
+    join public.division_squads ds on ds.division_id = dv.id
+    cross join generate_series(1, s.season_weeks) as w(n)
+    where now() >= (se.starts_on + (w.n - 1) * 7 + 8)::timestamp at time zone 'UTC'
+      and not exists (select 1 from public.division_weeks dw
+                      where dw.division_id = dv.id and dw.squad_id = ds.squad_id and dw.week_no = w.n)
+    order by se.starts_on, w.n
+  loop
+    v_target := internal.division_target_km(r.tier);
+    v_km := internal.squad_week_km(r.squad_id, r.starts_on + (r.week_no - 1) * 7, v_target);
+    v_pts := internal.target_points(100 * v_km / v_target);
+    insert into public.division_weeks (division_id, squad_id, week_no, week_start, km, target_km, pts)
+      values (r.division_id, r.squad_id, r.week_no, r.starts_on + (r.week_no - 1) * 7, round(v_km, 2), v_target, v_pts);
+    update public.division_squads
+      set played = played + 1, pts = pts + v_pts, km = km + round(v_km, 2), full_weeks = full_weeks + (v_km >= v_target)::int
+      where division_id = r.division_id and squad_id = r.squad_id;
+    v_count := v_count + 1;
+  end loop;
+
+  -- divisions with every week in: final positions
+  with done as (
+    select dv.id from public.divisions dv join public.seasons se on se.id = dv.season_id
+    where se.status = 'active'
+      and exists (select 1 from public.division_squads x where x.division_id = dv.id and x.final_pos is null)
+      and not exists (select 1 from public.division_squads x where x.division_id = dv.id and x.played < s.season_weeks)
+  ), ranked as (
+    select ds.division_id, ds.squad_id, row_number() over (partition by ds.division_id order by ds.pts desc, ds.km desc) as pos
+    from public.division_squads ds where ds.division_id in (select id from done)
+  )
+  update public.division_squads ds set final_pos = ranked.pos
+    from ranked where ds.division_id = ranked.division_id and ds.squad_id = ranked.squad_id;
+
+  -- seasons whose divisions are all scored are complete
+  update public.seasons se set status = 'complete'
+    where se.status = 'active'
+      and now() >= (se.ends_on + 2)::timestamp at time zone 'UTC'
+      and not exists (select 1 from public.division_squads x join public.divisions dv on dv.id = x.division_id
+                      where dv.season_id = se.id and x.played < s.season_weeks);
+  return v_count;
+end $$;
+
+-- ---------------- what the app reads ----------------
+-- This week's progress for my squad against its target.
+create or replace function public.my_match()
+returns jsonb language sql stable security definer set search_path = public as $$
+  with me as (select internal.active_squad(auth.uid()) as squad_id),
+  cur as (
+    select dv.id, dv.name, dv.tier, se.number, se.starts_on, internal.division_target_km(dv.tier) as target
+    from public.division_squads ds
+    join public.divisions dv on dv.id = ds.division_id
+    join public.seasons se on se.id = dv.season_id, me
+    where ds.squad_id = me.squad_id and se.status = 'active' and internal.current_week() between se.starts_on and se.ends_on
+    order by se.starts_on desc limit 1
+  ),
+  next_season as (
+    select se.starts_on from public.seasons se join public.squads sq on sq.region_id = se.region_id, me
+    where sq.id = me.squad_id and se.status = 'active' order by se.starts_on desc limit 1
+  )
+  select case when (select squad_id from me) is null then jsonb_build_object('state', 'no_squad')
+         when not exists (select 1 from cur) then jsonb_build_object('state', 'no_match',
+              'season_starts_on', (select starts_on from next_season),
+              'my_week_points', internal.squad_week_score((select squad_id from me), internal.current_week()))
+         else (select jsonb_build_object(
+           'state', 'target', 'division', cur.name, 'division_id', cur.id, 'season', cur.number,
+           'week_no', (internal.current_week() - cur.starts_on) / 7 + 1, 'week_start', internal.current_week(),
+           'target_km', cur.target,
+           'km', round(internal.squad_week_km(me.squad_id, internal.current_week(), cur.target), 2),
+           'squad', (select jsonb_build_object('id', s.id, 'name', s.name, 'badge', s.badge,
+                       'primary_color', s.primary_color, 'secondary_color', s.secondary_color)
+                     from public.squads s where s.id = me.squad_id)) from cur, me)
+         end
+$$;
+
+-- ---------------- division table ----------------
+create or replace function public.my_division()
+returns jsonb language sql stable security definer set search_path = public as $$
+  with d as (
+    select dv.id, dv.name, dv.tier, dv.season_id, se.number, se.starts_on, se.ends_on, se.status,
+           internal.division_target_km(dv.tier) as target
+    from public.division_squads ds
+    join public.divisions dv on dv.id = ds.division_id
+    join public.seasons se on se.id = dv.season_id
+    where ds.squad_id = internal.active_squad(auth.uid())
+    order by se.starts_on desc limit 1
+  )
+  select (select jsonb_build_object(
+    'division', jsonb_build_object('id', d.id, 'name', d.name, 'tier', d.tier,
+                  'tier_count', (select count(*) from public.divisions x where x.season_id = d.season_id)),
+    'season', jsonb_build_object('number', d.number, 'starts_on', d.starts_on, 'ends_on', d.ends_on, 'status', d.status),
+    'target_km', d.target,
+    'week_no', least((internal.settings()).season_weeks, greatest(1, (internal.current_week() - d.starts_on) / 7 + 1)),
+    'week_start', internal.current_week(),
+    'table', (select coalesce(jsonb_agg(jsonb_build_object(
+                'squad_id', ds.squad_id, 'name', s.name, 'badge', s.badge, 'primary_color', s.primary_color, 'secondary_color', s.secondary_color,
+                'played', ds.played, 'full_weeks', ds.full_weeks, 'pts', ds.pts, 'km', ds.km, 'final_pos', ds.final_pos,
+                'week_km', round(internal.squad_week_km(ds.squad_id, internal.current_week(), d.target), 2))
+                order by ds.pts desc, ds.km desc, internal.squad_week_km(ds.squad_id, internal.current_week(), d.target) desc), '[]')
+              from public.division_squads ds join public.squads s on s.id = ds.squad_id where ds.division_id = d.id),
+    'weeks', (select coalesce(jsonb_agg(jsonb_build_object(
+                'week_no', dw.week_no, 'week_start', dw.week_start, 'km', dw.km, 'target_km', dw.target_km, 'pts', dw.pts)
+                order by dw.week_no), '[]')
+              from public.division_weeks dw where dw.division_id = d.id and dw.squad_id = internal.active_squad(auth.uid()))
+  ) from d)
+$$;
+
+revoke execute on function public.my_match(), public.my_division(), public.finalize_due_weeks() from public, anon;
+grant execute on function public.my_match(), public.my_division(), public.finalize_due_weeks() to authenticated;
+
+-- Seasons already running were scored with fixtures: start their tables again and score the weeks
+-- that have finished against the targets.
+update public.division_squads set played = 0, pts = 0, km = 0, full_weeks = 0, final_pos = null, won = 0, drawn = 0, lost = 0,
+  points_for = 0, points_against = 0
+  where division_id in (select dv.id from public.divisions dv join public.seasons se on se.id = dv.season_id where se.status = 'active');
+select public.finalize_due_weeks();

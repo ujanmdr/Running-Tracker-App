@@ -5,6 +5,7 @@ import type { Match } from '../lib/api';
 import { shortDate } from '../lib/format';
 import { colors, font } from '../lib/theme';
 import { Badge } from './Badge';
+import { TargetProgress } from './TargetProgress';
 import { Body, Button, Card, H2, Label, Row } from './ui';
 
 export function MatchCard({ match }: { match: Match | undefined }) {
@@ -12,9 +13,9 @@ export function MatchCard({ match }: { match: Match | undefined }) {
   if (match.state === 'no_squad') {
     return (
       <Card>
-        <Label>This week&apos;s match</Label>
+        <Label>This week&apos;s target</Label>
         <H2>You&apos;re not in a squad yet</H2>
-        <Body muted>Squads play one match a week. Every kilometre you run scores for them.</Body>
+        <Body muted>Squads share a weekly km target. Every kilometre you run counts towards it.</Body>
         <Row>
           <View style={{ flex: 1 }}><Button title="Create a squad" onPress={() => router.push('/squad/create')} /></View>
           <View style={{ flex: 1 }}><Button title="Join one" variant="secondary" onPress={() => router.push('/squad/join')} /></View>
@@ -25,8 +26,8 @@ export function MatchCard({ match }: { match: Match | undefined }) {
   if (match.state === 'no_match') {
     return (
       <Card>
-        <Label>This week&apos;s match</Label>
-        <H2>{match.season_starts_on ? `Next season starts ${shortDate(match.season_starts_on)}` : 'No match this week'}</H2>
+        <Label>This week&apos;s target</Label>
+        <H2>{match.season_starts_on ? `Next season starts ${shortDate(match.season_starts_on)}` : 'No season running'}</H2>
         <Body muted>
           {match.season_starts_on
             ? 'Keep running: your squad is lined up for the next season.'
@@ -36,53 +37,24 @@ export function MatchCard({ match }: { match: Match | undefined }) {
       </Card>
     );
   }
-  if (match.state === 'bye' || !match.away) {
-    return (
-      <Card>
-        <Label>Week {match.week_no} · {match.division}</Label>
-        <H2>Bye week</H2>
-        <Body muted>No opponent this week. Your runs still count for leaderboards, XP and your weekly streak.</Body>
-      </Card>
-    );
-  }
-  const { home, away } = match;
-  const diff = home.score - away.score;
-  const total = Math.max(1, home.score + away.score);
+  const sq = match.squad;
   return (
-    <Card style={{ gap: 16 }}>
+    <Card style={{ gap: 14 }}>
       <Row style={{ justifyContent: 'space-between' }}>
-        <Text style={{ color: colors.muted, fontSize: 13, ...font.semi }}>
-          {match.is_final ? 'Cup final' : `Matchday ${match.week_no}`} · {match.division}
-        </Text>
+        <Text style={{ color: colors.muted, fontSize: 13, ...font.semi }}>Week {match.week_no} · {match.division}</Text>
         <Row gap={6} style={{ backgroundColor: colors.accentSoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 }}>
           <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent }} />
           <Text style={{ color: colors.greenDeep, fontSize: 12, ...font.heavy }}>Live · ends Sunday</Text>
         </Row>
       </Row>
-      <Row style={{ justifyContent: 'space-between' }}>
-        <Side s={home} />
-        <Text numberOfLines={1} adjustsFontSizeToFit style={{ flex: 1, textAlign: 'center', color: colors.ink, fontSize: 28, ...font.display, fontVariant: ['tabular-nums'] }}>
-          {home.score}<Text style={{ color: colors.muted }}> : </Text>{away.score}
-        </Text>
-        <Side s={away} />
+      <Row gap={10}>
+        <Badge badge={sq.badge} primary={sq.primary_color} secondary={sq.secondary_color} size={44} />
+        <View style={{ flex: 1 }}>
+          <H2>Squad target: {Math.round(match.target_km)} km</H2>
+          <Body muted style={{ fontSize: 13 }}>{sq.name} · best 5 runners count</Body>
+        </View>
       </Row>
-      {/* tug-of-war bar */}
-      <View style={{ height: 8, borderRadius: 4, backgroundColor: colors.line, flexDirection: 'row', overflow: 'hidden', gap: 3 }}>
-        <View style={{ flex: home.score / total, backgroundColor: colors.accent, borderRadius: 4 }} />
-        <View style={{ flex: away.score / total, backgroundColor: '#4A505C', borderRadius: 4 }} />
-      </View>
-      <Text style={{ color: colors.inkSoft, fontSize: 14, ...font.semi }}>
-        {diff === 0 ? 'All square. One run could settle it.' : `${diff > 0 ? home.name : away.name} lead by ${Math.abs(diff)} points.`}
-      </Text>
+      <TargetProgress km={match.km} target={match.target_km} />
     </Card>
-  );
-}
-
-function Side({ s }: { s: { name: string; badge: Record<string, unknown>; primary_color: string; secondary_color: string } }) {
-  return (
-    <View style={{ alignItems: 'center', width: 78, gap: 8 }}>
-      <Badge badge={s.badge} primary={s.primary_color} secondary={s.secondary_color} size={50} />
-      <Text numberOfLines={2} style={{ textAlign: 'center', ...font.heavy, color: colors.ink, fontSize: 13 }}>{s.name}</Text>
-    </View>
   );
 }

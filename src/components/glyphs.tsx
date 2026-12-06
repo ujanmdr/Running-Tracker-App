@@ -72,7 +72,7 @@ export function DotRing({ pct, size = 140, color = '#FF7A1A' }: { pct: number; s
     <Svg width={size} height={size}>
       {Array.from({ length: n }, (_, i) => {
         const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-        return <Circle key={i} cx={size / 2 + r * Math.cos(a)} cy={size / 2 + r * Math.sin(a)} r={2.6} fill={i < on ? color : '#2A2F38'} />;
+        return <Circle key={i} cx={size / 2 + r * Math.cos(a)} cy={size / 2 + r * Math.sin(a)} r={2.6} fill={i < on ? color : '#FFFFFF1F'} />;
       })}
     </Svg>
   );
