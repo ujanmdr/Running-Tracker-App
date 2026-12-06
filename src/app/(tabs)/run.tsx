@@ -3,7 +3,6 @@ import { router, useNavigation } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { RouteMap, pointsToLines } from '../../components/RouteMap';
-import { Avatar } from '../../components/Avatar';
 import { Stage3D } from '../../components/Stage3D';
 import { PixelScene } from '../../components/pixel/PixelScene';
 import { Badge } from '../../components/glyphs';
@@ -39,6 +38,8 @@ function PreRun() {
   const me = useMe();
   const squad = useMySquad();
   const week = useWeek();
+  const fitness = useFitness();
+  const style = useRunnerStyle();
   const units = me.data?.profile.units ?? 'km';
   return (
     <Screen>
@@ -46,7 +47,8 @@ function PreRun() {
         <H1 style={{ textAlign: 'center' }}>Let&apos;s go for a run?</H1>
         <Body muted style={{ textAlign: 'center' }}>Every kilometre scores for {squad.data?.squad.name ?? 'you'}.</Body>
       </View>
-      {Platform.OS === 'web' ? (
+      {/* your runner waits here, then runs on the live run screen only while you really run */}
+      {style === '3d' && Platform.OS === 'web' ? (
         <Stage3D
           variant="turntable"
           layers={me.data?.avatar.layers}
@@ -56,12 +58,9 @@ function PreRun() {
           style={{ width: '100%', height: 200, borderRadius: 20, overflow: 'hidden', borderWidth: 1, borderColor: colors.border }}
         />
       ) : (
-        <View style={{ alignItems: 'center' }}>
-          <View style={{ position: 'absolute', top: 24, width: 200, height: 200, borderRadius: 100, backgroundColor: colors.accent, opacity: 0.1 }} />
-          <View style={{ zIndex: 1 }}>
-            <Avatar layers={me.data?.avatar.layers} size={150} mood="determined" animate
-              kit={squad.data?.squad.primary_color} kitTrim={squad.data?.squad.secondary_color} />
-          </View>
+        <View style={[s.scene, { height: 220 }]}>
+          <PixelScene followRun layers={me.data?.avatar.layers} kit={squad.data?.squad.primary_color} kitTrim={squad.data?.squad.secondary_color}
+            fitness={fitness.data?.fitness ?? 0} character={style === 'pixel' ? 'pixel' : 'sheet'} />
         </View>
       )}
       <Row gap={12}>
