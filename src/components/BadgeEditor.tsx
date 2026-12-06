@@ -3,13 +3,14 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { ICONS, PALETTE, PATTERNS, SHAPES, type BadgeSpec } from '../badge/catalog';
 import { colors } from '../lib/theme';
 import { Badge } from './Badge';
+import { Badge3D } from './Badge3D';
 import { Chip, Input, Label, Row } from './ui';
 
 export function BadgeEditor({ value, onChange }: { value: BadgeSpec; onChange: (b: BadgeSpec) => void }) {
   const set = (p: Partial<BadgeSpec>) => onChange({ ...value, ...p });
   return (
     <View style={{ gap: 14 }}>
-      <View style={{ alignItems: 'center' }}><Badge badge={value} size={120} /></View>
+      <View style={{ alignItems: 'center' }}><Badge3D badge={value} size={120} /></View>
 
       <Label>Shape</Label>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>

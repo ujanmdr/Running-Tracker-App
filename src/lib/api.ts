@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import type { Layers } from '../avatar/catalog';
+import type { MyFitness } from './fitness';
 import { logoUrl, rpc, supabase } from './supabase';
 
 // ---------- types ----------
@@ -9,6 +10,7 @@ export type Profile = {
   id: string; handle: string | null; display_name: string | null; home_city_id: number | null;
   birth_year: number | null; units: 'km' | 'mi'; share_routes_with_squad: boolean; trust_score: number;
   is_admin: boolean; onboarded: boolean;
+  photo_path?: string | null; provider_photo_url?: string | null;
 };
 export type AvatarRow = { user_id: string; layers: Layers; xp: number; level: number };
 export type Squad = {
@@ -20,26 +22,36 @@ export type Run = {
   id: string; user_id: string; squad_id: string | null; started_at: string; ended_at: string; duration_s: number;
   moving_s: number; verified_m: number; league_m: number; points: number; xp: number; steps: number | null;
   status: 'pending' | 'ok' | 'flagged' | 'rejected'; city_id: number | null;
+  form_mult?: number; // fitness points multiplier this run scored at (1 = full points)
 };
 export type SquadSide = { id: string; name: string; badge: Record<string, unknown>; primary_color: string; secondary_color: string; score: number };
 export type Match =
   | { state: 'no_squad' }
   | { state: 'no_match'; season_starts_on: string | null; my_week_points: number }
-  | { state: 'match' | 'bye'; fixture_id: number; week_no: number; is_final: boolean; division: string; division_id: number;
-      season: number; week_start: string; home: SquadSide; away: SquadSide | null };
+  | { state: 'target'; division: string; division_id: number; season: number; week_no: number; week_start: string;
+      target_km: number; km: number;
+      squad: { id: string; name: string; badge: Record<string, unknown>; primary_color: string; secondary_color: string } };
+/** Every week a squad has a km target for its division; points come from how much of it the squad covers. */
 export type DivisionInfo = {
-  division: { id: number; name: string; tier: number };
+  division: { id: number; name: string; tier: number; tier_count?: number };
   season: { number: number; starts_on: string; ends_on: string; status: string };
+  target_km: number;
+  week_no: number;
+  week_start: string;
   table: { squad_id: string; name: string; badge: Record<string, unknown>; primary_color: string; secondary_color: string;
-           played: number; won: number; drawn: number; lost: number; pts: number; points_for: number; points_against: number; final_pos: number | null }[];
-  fixtures: { id: number; week_no: number; week_start: string; is_final: boolean; status: string; home: string | null; away: string | null;
-              home_id: string | null; away_id: string | null; home_pts: number | null; away_pts: number | null }[];
+           played: number; full_weeks: number; pts: number; km: number; week_km: number; final_pos: number | null }[];
+  /** My squad's finished weeks. */
+  weeks: { week_no: number; week_start: string; km: number; target_km: number; pts: number }[];
 } | null;
 export type Regions = { city_id: number; city: string; province_id: number; province: string; country_id: number; country: string } | null;
 export type BoardRow = { rank: number; id: string; name: string; sub: string | null; km: number; points: number;
-  badge: Record<string, unknown> | null; primary_color: string | null; secondary_color: string | null; is_me: boolean };
+  badge: Record<string, unknown> | null; primary_color: string | null; secondary_color: string | null; is_me: boolean;
+  // faces (0009): runners' photo and character, squads' custom logo
+  layers?: Layers | null; photo_path?: string | null; provider_photo_url?: string | null;
+  logo_path?: string | null; logo_status?: string | null };
 export type Week = { week_start: string; km: number; points: number; bonus: number; run_days: number; consistency_days: number; xp: number; level: number };
-export type Member = { user_id: string; handle: string; display_name: string; km: number; points: number; bonus: number; run_days: number; counts: boolean; layers: Layers | null };
+export type Member = { user_id: string; handle: string; display_name: string; km: number; points: number; bonus: number; run_days: number; counts: boolean; layers: Layers | null;
+  fitness?: number | null; paused?: boolean; photo_path?: string | null; provider_photo_url?: string | null };
 
 // ---------- auth ----------
 export function useSession() {
@@ -73,6 +85,7 @@ export const keys = {
   week: ['week'] as const,
   division: ['division'] as const,
   regions: ['regions'] as const,
+  fitness: ['fitness'] as const,
 };
 
 export function useMe(enabled = true) {
@@ -144,6 +157,10 @@ export function useMatch() {
 export function useWeek() {
   return useQuery({ queryKey: keys.week, queryFn: () => rpc<Week>('my_week') });
 }
+/** Your fitness right now (see lib/fitness.ts): tier, the multiplier your next run scores at, rest days and pause. */
+export function useFitness() {
+  return useQuery({ queryKey: keys.fitness, queryFn: () => rpc<MyFitness>('my_fitness') });
+}
 export function useDivision() {
   return useQuery({ queryKey: keys.division, queryFn: () => rpc<DivisionInfo>('my_division') });
 }
@@ -161,6 +178,12 @@ export function useLeaderboard(scope: 'city' | 'province' | 'country', region: n
 export function useRefreshAll() {
   const qc = useQueryClient();
   return () => qc.invalidateQueries();
+}
+
+/** A runner's picture: their uploaded photo, else their Google photo, else null (show the 3D headshot). */
+export function profilePhoto(p: { photo_path?: string | null; provider_photo_url?: string | null } | null | undefined): string | null {
+  if (p?.photo_path) return supabase.storage.from('profile-photos').getPublicUrl(p.photo_path).data.publicUrl || null;
+  return p?.provider_photo_url ?? null;
 }
 
 /** Custom logos show to the squad straight away, and to everyone else once approved. */

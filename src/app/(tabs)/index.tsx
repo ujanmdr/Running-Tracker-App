@@ -5,12 +5,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { levelProgress } from '../../avatar/catalog';
 import { type Mood } from '../../components/Avatar';
 import { Mission, XPBar } from '../../components/game';
+import { FitnessCard } from '../../components/FitnessCard';
 import { Badge, Glyph, type GlyphName } from '../../components/glyphs';
 import { HomeHero } from '../../components/HomeHero';
 import { MatchCard } from '../../components/MatchCard';
 import { RunRow } from '../../components/RunRow';
 import { Body, Card, H2, Row, Tile, pageTag } from '../../components/ui';
-import { useDivision, useMatch, useMe, useMyRuns, useMySquad, useRefreshAll, useWeek } from '../../lib/api';
+import { profilePhoto, useDivision, useFitness, useMatch, useMe, useMyRuns, useMySquad, useRefreshAll, useWeek } from '../../lib/api';
 import { distance, duration, pace } from '../../lib/format';
 import { colors, font } from '../../lib/theme';
 import { pendingRuns } from '../../tracking/queue';
@@ -24,6 +25,7 @@ export default function Home() {
   const match = useMatch();
   const runs = useMyRuns(20);
   const division = useDivision();
+  const fitness = useFitness();
   const refreshAll = useRefreshAll();
   const [refreshing, setRefreshing] = useState(false);
   const [pending, setPending] = useState(0);
@@ -43,8 +45,7 @@ export default function Home() {
   const okRuns = (runs.data ?? []).filter((r) => r.status !== 'rejected');
   const latest = okRuns[0];
   const ranToday = okRuns.some((r) => new Date(r.started_at).toDateString() === new Date().toDateString());
-  const lead = match.data && match.data.state === 'match' && match.data.away
-    ? (match.data.home.id === myId ? match.data.home.score - match.data.away.score : match.data.away.score - match.data.home.score) : null;
+  const target = match.data && match.data.state === 'target' ? match.data : null;
 
   // which days this week (Mon..Sun) have a run
   const monday = new Date(); monday.setHours(0, 0, 0, 0); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
@@ -63,7 +64,8 @@ export default function Home() {
     { icon: 'boot' as const, title: 'Get a run in today', progress: ranToday ? 1 : 0, goal: 1, reward: 50 },
     { icon: 'flame' as const, title: 'Run on 3 days this week', progress: w?.run_days ?? 0, goal: 3, reward: 120 },
     { icon: 'map' as const, title: 'Cover 50 km this week', progress: Math.round((w?.km ?? 0) * 10) / 10, goal: 50, reward: 250, unit: ' km' },
-    ...(lead !== null ? [{ icon: 'swords' as const, title: 'Lead your weekly match', progress: lead > 0 ? 1 : 0, goal: 1, reward: 150 }] : []),
+    ...(target ? [{ icon: 'swords' as const, title: `Squad covers ${Math.round(target.target_km)} km`, progress: Math.round(target.km * 10) / 10,
+      goal: Math.round(target.target_km), reward: 150, unit: ' km' }] : []),
   ];
   const missionsDone = missions.filter((m) => m.progress >= m.goal).length;
 
@@ -78,7 +80,8 @@ export default function Home() {
             firstName={firstName} level={prog.level} xp={a?.xp ?? 0}
             chip={`${w?.run_days ?? 0} of ${w?.consistency_days ?? 3} run days this week`}
             layers={a?.layers} kit={squad.data?.squad.primary_color} kitTrim={squad.data?.squad.secondary_color}
-            mood={mood} alerts={missions.length - missionsDone}
+            mood={mood} alerts={missions.length - missionsDone} fitness={fitness.data?.fitness ?? 0}
+            photoUrl={profilePhoto(p)}
           />
 
           <View style={{ paddingHorizontal: 20, gap: 16, marginTop: -26 }}>
@@ -120,6 +123,12 @@ export default function Home() {
                 </View>
               </Row>
             </Card>
+
+            {fitness.data ? (
+              <Pressable accessibilityRole="button" onPress={() => router.navigate('/you')}>
+                <Card><FitnessCard data={fitness.data} compact /></Card>
+              </Pressable>
+            ) : null}
 
             {/* three tinted tiles */}
             <Row gap={10} style={{ alignItems: 'stretch' }}>

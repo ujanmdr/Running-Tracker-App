@@ -8,7 +8,8 @@ import { RouteMap, geojsonToLines, pointsToLines } from '../../components/RouteM
 import { STATUS_TEXT } from '../../components/RunRow';
 import { Stage3D } from '../../components/Stage3D';
 import { Body, Card, H1, H2, Label, Loading, Row, Screen, Stat } from '../../components/ui';
-import { useMe, useMySquad, useRun } from '../../lib/api';
+import { useFitness, useMe, useMySquad, useRun } from '../../lib/api';
+import { COMEBACK_XP, tierFor } from '../../lib/fitness';
 import { distance, duration, pace, shortDate } from '../../lib/format';
 import { colors, font } from '../../lib/theme';
 import { pendingRuns, type RunPayload } from '../../tracking/queue';
@@ -31,6 +32,7 @@ export default function RunDetail() {
   const q = useRun(id);
   const me = useMe();
   const squad = useMySquad();
+  const fitness = useFitness();
   const units = me.data?.profile.units ?? 'km';
   const [local, setLocal] = useState<RunPayload | null>(null);
 
@@ -75,6 +77,7 @@ export default function RunDetail() {
               variant="turntable"
               layers={me.data?.avatar.layers}
               mood="happy"
+              fitness={fitness.data?.fitness ?? 0}
               kit={squad.data?.squad.primary_color}
               kitTrim={squad.data?.squad.secondary_color}
               style={{ width: '100%', height: 170, borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: colors.border }}
@@ -95,6 +98,17 @@ export default function RunDetail() {
               </PopIn>
             </View>
           </Row>
+          {run.status === 'ok' && (run.form_mult ?? 1) < 1 && (fitness.data?.fitness ?? -1) >= 0 ? (
+            <PopIn delay={550} style={{ alignSelf: 'stretch', padding: 12, borderRadius: 14, backgroundColor: colors.accentSoft }}>
+              <Text style={{ color: colors.accent, textAlign: 'center', ...font.bold }}>
+                Back in form! +{COMEBACK_XP} XP comeback bonus. Full points from your next run.
+              </Text>
+            </PopIn>
+          ) : run.status === 'ok' && (run.form_mult ?? 1) < 1 ? (
+            <Text style={{ color: colors.warn, textAlign: 'center', ...font.semi }}>
+              Scored at {Math.round((run.form_mult ?? 1) * 100)}% while out of form. {fitness.data ? `Now: ${tierFor(fitness.data.fitness).name}.` : ''} Keep going.
+            </Text>
+          ) : null}
           <XPBar style={{ alignSelf: 'stretch' }} pct={prog.pct} label={`Level ${prog.level} · ${prog.into.toLocaleString()} / ${prog.needed.toLocaleString()} XP`} />
           <Text style={{ color: colors.inkSoft, textAlign: 'center', ...font.semi }}>
             {run.status === 'ok' ? `${(prog.needed - prog.into).toLocaleString()} XP to level ${prog.level + 1}. Your squad thanks you.` : 'XP is added now. League points wait until the run is reviewed.'}
