@@ -3,7 +3,6 @@ import { router, useNavigation } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { RouteMap, pointsToLines } from '../../components/RouteMap';
-import { Stage3D } from '../../components/Stage3D';
 import { PixelScene } from '../../components/pixel/PixelScene';
 import { Badge } from '../../components/glyphs';
 import { Body, Button, Card, ErrorText, H1, H2, Label, Row, Screen, Stat, Tile } from '../../components/ui';
@@ -48,21 +47,10 @@ function PreRun() {
         <Body muted style={{ textAlign: 'center' }}>Every kilometre scores for {squad.data?.squad.name ?? 'you'}.</Body>
       </View>
       {/* your runner waits here, then runs on the live run screen only while you really run */}
-      {style === '3d' && Platform.OS === 'web' ? (
-        <Stage3D
-          variant="turntable"
-          layers={me.data?.avatar.layers}
-          mood="determined"
-          kit={squad.data?.squad.primary_color}
-          kitTrim={squad.data?.squad.secondary_color}
-          style={{ width: '100%', height: 200, borderRadius: 20, overflow: 'hidden', borderWidth: 1, borderColor: colors.border }}
-        />
-      ) : (
-        <View style={[s.scene, { height: 220 }]}>
-          <PixelScene followRun layers={me.data?.avatar.layers} kit={squad.data?.squad.primary_color} kitTrim={squad.data?.squad.secondary_color}
-            fitness={fitness.data?.fitness ?? 0} character={style === 'pixel' ? 'pixel' : 'sheet'} />
-        </View>
-      )}
+      <View style={[s.scene, { height: 220 }]}>
+        <PixelScene followRun layers={me.data?.avatar.layers} kit={squad.data?.squad.primary_color} kitTrim={squad.data?.squad.secondary_color}
+          fitness={fitness.data?.fitness ?? 0} character={style === 'pixel' ? 'pixel' : 'sheet'} />
+      </View>
       <Row gap={12}>
         <Tile icon={<Badge name="run" size={28} />} label="This week" value={distance((week.data?.km ?? 0) * 1000, units, 1)} unit={units} />
         <Tile icon={<Badge name="coin" color={colors.sun} size={28} />} label="Points" value={String(week.data?.points ?? 0)} />
