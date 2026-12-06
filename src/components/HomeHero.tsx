@@ -33,7 +33,7 @@ export function HomeHero({ firstName, level, xp, chip, layers, kit, kitTrim, moo
       {/* on web the scene fades out through a mask, straight into the glowing page behind it */}
       <View style={[StyleSheet.absoluteFill, web && sceneMask]}>
         {use3d ? <Stage3D layers={layers} kit={kit} kitTrim={kitTrim} mood={mood} fitness={fitness} /> : (
-          <PixelScene layers={layers} kit={kit} kitTrim={kitTrim} mood={mood} fitness={fitness} character={style === 'pixel' ? 'pixel' : 'sheet'} />
+          <PixelScene layers={layers} kit={kit} kitTrim={kitTrim} mood={mood} fitness={fitness} character={style === 'pixel' ? 'pixel' : 'sheet'} followRun />
         )}
       </View>
       {web ? null : <LinearGradient colors={[`${colors.bg}00`, `${colors.bg}99`, colors.bg]} locations={[0, 0.55, 1]} style={s.fade} pointerEvents="none" />}

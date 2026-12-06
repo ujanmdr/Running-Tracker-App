@@ -8,6 +8,7 @@ import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { reverseGeocode } from '../lib/geocode';
 import { RunEngine, type EngineSnapshot, type RunPoint } from './engine';
+import { MotionDetector } from './motion';
 import { enqueue, type RunPayload } from './queue';
 
 export const LOCATION_TASK = 'running-league-location';
@@ -28,6 +29,12 @@ type RecorderState = {
   lastFix: { lat: number; lng: number } | null;
   error: string | null;
   recoverable: boolean;
+  /** is the runner really moving right now (debounced GPS speed / cadence)? drives the runner character */
+  moving: boolean;
+  /** current speed estimate, m/s */
+  speed: number;
+  /** web test mode only: whether the simulated runner is running or standing */
+  simRunning: boolean;
 };
 
 export const useRecorder = create<RecorderState>(() => ({
@@ -43,6 +50,9 @@ export const useRecorder = create<RecorderState>(() => ({
   lastFix: null,
   error: null,
   recoverable: false,
+  moving: false,
+  speed: 0,
+  simRunning: true,
 }));
 
 let engine = new RunEngine();
@@ -50,6 +60,31 @@ let watchSub: Location.LocationSubscription | null = null;
 let stepSub: { remove: () => void } | null = null;
 let stepBase = 0;
 let lastPersist = 0;
+const motion = new MotionDetector();
+let motionTimer: ReturnType<typeof setInterval> | null = null;
+
+function publishMotion() {
+  const st = useRecorder.getState();
+  const moving = st.status === 'recording' && motion.moving;
+  const speed = moving ? Math.round(motion.speed * 10) / 10 : 0;
+  if (st.moving !== moving || st.speed !== speed) useRecorder.setState({ moving, speed });
+}
+
+function startMotion() {
+  motion.reset();
+  stopMotion();
+  motionTimer = setInterval(() => { if (motion.tick(Date.now())) publishMotion(); }, 1000);
+}
+
+function stopMotion() {
+  if (motionTimer) clearInterval(motionTimer);
+  motionTimer = null;
+  motion.reset();
+  useRecorder.setState({ moving: false, speed: 0 });
+}
+
+/** Web test mode only; phones use real GPS. */
+export function setSimRunning(_on: boolean) {}
 
 function publish() {
   useRecorder.setState({
@@ -80,7 +115,9 @@ export function handleLocations(locations: Location.LocationObject[]) {
       t: l.timestamp,
       mocked: l.mocked,
     });
+    motion.addFix({ lat: l.coords.latitude, lng: l.coords.longitude, t: l.timestamp, accuracy: l.coords.accuracy ?? null, speed: l.coords.speed });
   }
+  publishMotion();
   publish();
   if (Date.now() - lastPersist > 10_000) void persist();
 }
@@ -164,7 +201,10 @@ async function startSteps() {
     if (!perm.granted) return;
     stepBase = useRecorder.getState().steps ?? 0;
     useRecorder.setState({ steps: stepBase });
-    stepSub = Pedometer.watchStepCount((r) => useRecorder.setState({ steps: stepBase + r.steps }));
+    stepSub = Pedometer.watchStepCount((r) => {
+      useRecorder.setState({ steps: stepBase + r.steps });
+      motion.addSteps(stepBase + r.steps, Date.now());
+    });
   } catch {
     // no step counter: the server just skips the cadence check
   }
@@ -207,6 +247,7 @@ export async function start() {
     await activateKeepAwakeAsync('run');
   }
   useRecorder.setState({ background });
+  startMotion();
   await startSteps();
   await persist();
 }
@@ -214,6 +255,8 @@ export async function start() {
 export function pause() {
   engine.pause();
   useRecorder.setState({ status: 'paused' });
+  motion.reset();
+  publishMotion();
   publish();
   void persist();
 }
@@ -224,6 +267,7 @@ export function resume() {
 }
 
 async function teardown() {
+  stopMotion();
   await stopWatching();
   stepSub?.remove();
   stepSub = null;

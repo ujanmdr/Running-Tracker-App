@@ -3,7 +3,10 @@
  * Nepal village: three paintings (village, river and bridge, stupa) blended into one seamless strip that loops sideways while the
  * runner moves, at its speed, and stands still when it stops. The code-drawn pixel runner gets a
  * pixel-art world: a teal city skyline under cream clouds and an elevated track deck over the water.
- * On Home the runner stands, waves, runs a "lap", stops to catch its breath, and starts over.
+ * With followRun (Home and the live run screen) the runner only runs while you really are running:
+ * it follows the recorder's debounced moving/speed, picking walk, run or sprint from your speed, and
+ * pulls up and catches its breath when you stop. With no run going it just stands and waves.
+ * Without followRun it stands, waves, runs a "lap", stops to catch its breath, and starts over.
  * In the editor (variant="studio") it stands centre stage and waves; a tap makes it jump.
  *
  * World units: the deck top is y = 0, up is negative. The view box is fitted to the layout so the
@@ -17,6 +20,7 @@ import { CRISP, SpriteG } from './PixelSprite';
 import { SHEET, SheetRunner, sheetFrame, type SheetPose } from './SheetRunner';
 import { newMotion, VillageFx } from './VillageFx';
 import { FRAMES, GROUND_ROW, HIP_COL, type PoseKind } from './sprite';
+import { useRecorder } from '../../tracking/recorder';
 
 // the village strip (assets/scene/village-strip.jpg): its size, and where the stone path is
 const VILLAGE = require('../../../assets/scene/village-strip.jpg');
@@ -40,7 +44,12 @@ type Props = {
   variant?: 'home' | 'studio';
   /** 'sheet' = the illustrated sprite-sheet runner, 'pixel' = the code-drawn pixel runner */
   character?: 'sheet' | 'pixel';
+  /** run only while the user is really running (from the live run recorder) instead of the demo loop */
+  followRun?: boolean;
 };
+
+/** Scene speed (world units/s) per m/s of real speed: 3.2 m/s (a 5:13/km jog) is a run, 4.5+ m/s a sprint. */
+const UNITS_PER_MPS = 24;
 
 // ---- static scenery, built once as merged pixel paths per colour -------------------------------
 function rng(seed: number) {
@@ -137,7 +146,7 @@ function Layer({ tile, offset, x0, vbW }: { tile: Tile; offset: number; x0: numb
 // ---- the scene ---------------------------------------------------------------------------------
 type Step = 'stand' | 'wave' | 'run' | 'rest' | 'turn' | 'unturn';
 
-export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 'home', character = 'sheet' }: Props) {
+export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 'home', character = 'sheet', followRun = false }: Props) {
   const sheet = character === 'sheet';
   const studio = variant === 'studio';
   const [size, setSize] = React.useState<{ w: number; h: number } | null>(null);
@@ -152,6 +161,16 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
   const [nearX] = React.useState(() => new Animated.Value(0));
   const motion = React.useRef(newMotion());
   const bgFit = React.useRef({ k: 2.75, tile: 2000 });
+  // the live run, read every frame without re-rendering
+  const live = React.useRef({ active: false, moving: false, speed: 0 });
+  React.useEffect(() => {
+    if (!followRun) return;
+    const read = (st: ReturnType<typeof useRecorder.getState>) => {
+      live.current = { active: st.status === 'recording' || st.status === 'paused', moving: st.moving, speed: st.speed };
+    };
+    read(useRecorder.getState());
+    return useRecorder.subscribe(read);
+  }, [followRun]);
 
   React.useEffect(() => {
     let raf = 0, last = performance.now(), lastPaint = 0;
@@ -163,27 +182,48 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
     const plan: [Step, number][] = sheet
       ? studio
         ? [['stand', 2.5], ['turn', 0.5], ['wave', 2.4], ['unturn', 0.45]]
-        : [['stand', 1.4], ['turn', 0.5], ['wave', 2.6], ['unturn', 0.45], ['run', lap], ['rest', rest]]
-      : studio
+        : followRun
+          ? [['stand', 4], ['turn', 0.5], ['wave', 2.6], ['unturn', 0.45]]
+          : [['stand', 1.4], ['turn', 0.5], ['wave', 2.6], ['unturn', 0.45], ['run', lap], ['rest', rest]]
+      : studio || followRun
         ? [['stand', 5], ['wave', 2.2]]
         : [['stand', 3], ['wave', 2.4], ['stand', 1.6], ['run', lap], ['rest', rest]];
     const total = plan.reduce((a, [, d]) => a + d, 0);
     // run speed, world units per second; the illustrated runner builds up walk -> run -> sprint
     const top = (sheet ? 110 : 72) * (1 - heft * 0.35);
     const ramp = sheet ? 2.6 : 0.9;
+    // live run: the runner's current speed eases towards your real speed; idle loop clock restarts after a run
+    let liveSpeed = 0, stillFor = 0, idleFrom = 0;
     const tick = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       const t = (now - t0) / 1000;
-      let u = t % total, step: Step = 'stand', into = 0, dur = 1;
-      for (const [s, d] of plan) { if (u < d) { step = s; into = u; dur = d; break; } u -= d; }
+      let step: Step = 'stand', into = 0, dur = 1;
+      let speed = 0, braking = false;
+      const lv = live.current;
+      if (followRun && (lv.active || liveSpeed > 0)) {
+        // follow the real run: speed up gently, pull up quicker (with a skid), then catch breath
+        const target = lv.active && lv.moving ? Math.min(top * 1.15, Math.max(20, lv.speed * UNITS_PER_MPS) * (1 - heft * 0.35)) : 0;
+        braking = sheet && target < liveSpeed - 1;
+        liveSpeed = target > liveSpeed ? Math.min(target, liveSpeed + (top / ramp) * dt) : Math.max(target, liveSpeed - (top / 1.2) * dt);
+        if (liveSpeed < 3 && target === 0) liveSpeed = 0;
+        speed = liveSpeed;
+        stillFor = speed > 0 ? 0 : stillFor + dt;
+        step = speed > 0 ? 'run' : stillFor > 0.6 ? 'rest' : 'stand';
+        idleFrom = t;
+      } else {
+        let u = (t - idleFrom) % total;
+        for (const [s, d] of plan) { if (u < d) { step = s; into = u; dur = d; break; } u -= d; }
+        if (step === 'run') {
+          // ease in through walk, run and sprint; the illustrated runner pulls up quicker, with a skid
+          const stop = sheet ? 1.5 : 1.3;
+          const ease = (x: number) => x * x * (3 - 2 * x);
+          speed = top * Math.min(1, ease(Math.min(1, into / ramp)), Math.min(1, (dur - into) / stop));
+          braking = sheet && dur - into < stop;
+        }
+      }
       let kind: PoseKind = step === 'turn' || step === 'unturn' ? 'stand' : step, frame = 0;
       if (step === 'run') {
-        // ease in through walk, run and sprint; the illustrated runner pulls up quicker, with a skid
-        const stop = sheet ? 1.5 : 1.3;
-        const ease = (x: number) => x * x * (3 - 2 * x);
-        const speed = top * Math.min(1, ease(Math.min(1, into / ramp)), Math.min(1, (dur - into) / stop));
-        const braking = sheet && dur - into < stop;
         scroll += speed * dt;
         phase += (speed * dt) / 30; // one stride cycle per 30 units
         frame = Math.floor(((phase % 1) + 1) * FRAMES.run) % FRAMES.run;
@@ -194,7 +234,7 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
           sphase += (speed * dt) / (gait === 'walk' ? 26 : gait === 'run' ? 44 : 62);
           const skid = braking && speed < 48 && speed >= 6;
           sf = skid ? sheetFrame('skid', 0) : sheetFrame(gait, Math.floor(sphase * 5));
-          if (into < 1) skidded = false;
+          if (!braking) skidded = false;
           // the village slides past only while the legs are moving: the path at the runner's pace,
           // the houses and mountains behind it slower
           if (gait !== 'stand') {
@@ -230,7 +270,7 @@ export function PixelScene({ layers, kit, kitTrim, fitness = 0, mood, variant = 
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [studio, heft, sheet, bgX, nearX, build]);
+  }, [studio, heft, sheet, bgX, nearX, build, followRun]);
 
   // the same fit as below, for the scroll loop: px per world unit and the village tile width
   React.useEffect(() => {

@@ -3,10 +3,14 @@
  * so this simulates a runner going around Kathmandu at about 11.5 km/h, played back at 4x speed.
  * The fixes still go through the real RunEngine, so distance, pace and auto-pause behave as on a phone.
  * Same exports as recorder.ts.
+ *
+ * Test mode: setSimRunning(false) makes the simulated runner stand still (GPS keeps wobbling, as it
+ * does for real), setSimRunning(true) sets it off again, so the runner character can be checked.
  */
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { RunEngine, type RunPoint } from './engine';
+import { MotionDetector } from './motion';
 import { enqueue, type RunPayload } from './queue';
 
 export const LOCATION_TASK = 'running-league-location';
@@ -16,11 +20,13 @@ type RecorderState = {
   status: Status; startedAt: number | null; distance: number; movingMs: number; steps: number | null;
   accuracy: number | null; autoPaused: boolean; background: boolean; route: RunPoint[];
   lastFix: { lat: number; lng: number } | null; error: string | null; recoverable: boolean;
+  moving: boolean; speed: number; simRunning: boolean;
 };
 
 export const useRecorder = create<RecorderState>(() => ({
   status: 'idle', startedAt: null, distance: 0, movingMs: 0, steps: null, accuracy: null, autoPaused: false,
   background: false, route: [], lastFix: null, error: null, recoverable: false,
+  moving: false, speed: 0, simRunning: true,
 }));
 
 const SPEEDUP = 4; // simulated seconds per real second
@@ -32,13 +38,21 @@ let heading = Math.random() * 2 * Math.PI;
 let simT = 0; // simulated clock, ms
 let simElapsed = 0; // simulated ms since start
 let steps = 0;
+const motion = new MotionDetector();
+let simSpeed = 0; // m/s, eases towards SPEED or 0 so starting and stopping isn't instant
+
+/** Test mode: make the simulated runner run (true) or stand still (false). */
+export function setSimRunning(on: boolean) {
+  useRecorder.setState({ simRunning: on });
+}
 
 type LocationLike = { coords: { latitude: number; longitude: number; accuracy: number | null }; timestamp: number; mocked?: boolean };
 
 function step(moving: boolean): LocationLike {
-  if (moving) {
+  simSpeed = moving ? Math.min(SPEED, simSpeed + 1.1) : Math.max(0, simSpeed - 1.6);
+  if (simSpeed > 0) {
     heading += 0.012 + (Math.random() - 0.5) * 0.06; // gentle curve -> loops
-    const d = SPEED + (Math.random() - 0.5) * 0.4;
+    const d = simSpeed + (Math.random() - 0.5) * 0.4;
     pos = {
       lat: pos.lat + (d * Math.cos(heading)) / 111_320,
       lng: pos.lng + (d * Math.sin(heading)) / (111_320 * Math.cos((pos.lat * Math.PI) / 180)),
@@ -56,9 +70,11 @@ export function handleLocations(locations: LocationLike[]) {
   if (useRecorder.getState().status !== 'recording') return;
   for (const l of locations) {
     engine.addFix({ lat: l.coords.latitude, lng: l.coords.longitude, accuracy: l.coords.accuracy, t: l.timestamp });
+    motion.addFix({ lat: l.coords.latitude, lng: l.coords.longitude, accuracy: l.coords.accuracy, t: l.timestamp });
   }
   useRecorder.setState({
     distance: engine.distance, movingMs: engine.movingMs, autoPaused: engine.autoPaused, route: engine.points.slice(),
+    moving: motion.moving, speed: motion.moving ? Math.round(motion.speed * 10) / 10 : 0,
   });
 }
 
@@ -92,25 +108,30 @@ export async function prepare(): Promise<boolean> {
 
 export async function start() {
   engine = new RunEngine();
+  motion.reset();
+  simSpeed = 0;
   simElapsed = 0;
   steps = 0;
   const startedAt = Date.now();
   simT = startedAt;
-  useRecorder.setState({ status: 'recording', startedAt, distance: 0, movingMs: 0, steps: 0, route: [], error: null, background: false });
+  useRecorder.setState({ status: 'recording', startedAt, distance: 0, movingMs: 0, steps: 0, route: [], error: null, background: false, moving: false, speed: 0, simRunning: true });
   startTicking(1000 / SPEEDUP, () => {
     const st = useRecorder.getState();
     if (st.status !== 'recording') return;
     simElapsed += 1000;
-    steps += 3;
+    const l = step(st.simRunning);
+    if (simSpeed > 0) steps += 3;
+    motion.addSteps(steps, l.timestamp);
     // shift startedAt so the on-screen clock matches the sped-up simulation
     useRecorder.setState({ startedAt: Date.now() - simElapsed, steps });
-    handleLocations([step(true)]);
+    handleLocations([l]);
   });
 }
 
 export function pause() {
   engine.pause();
-  useRecorder.setState({ status: 'paused' });
+  motion.reset();
+  useRecorder.setState({ status: 'paused', moving: false, speed: 0 });
 }
 
 export function resume() {
@@ -120,14 +141,17 @@ export function resume() {
 
 export async function discard() {
   stopTicking();
+  motion.reset();
+  useRecorder.setState({ moving: false, speed: 0 });
   engine = new RunEngine();
   useRecorder.setState({ status: 'idle', startedAt: null, distance: 0, movingMs: 0, route: [], steps: null });
 }
 
 export async function finish(): Promise<string | null> {
   const st = useRecorder.getState();
-  useRecorder.setState({ status: 'saving' });
+  useRecorder.setState({ status: 'saving', moving: false, speed: 0 });
   stopTicking();
+  motion.reset();
   const pts = engine.points;
   if (pts.length < 2 || !st.startedAt) {
     await discard();
